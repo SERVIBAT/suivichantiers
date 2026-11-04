@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SuiviChantiers</title>
+<meta name="theme-color" content="#1f4e8c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chantiers">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{
+  --bleu:#1f4e8c; --bleu-clair:#e7eef8; --fond:#eef1f5; --carte:#fff; --texte:#1d2430; --gris:#5f6b7a;
+  --ligne:#dfe4ea; --orange:#e8710a; --orange-fond:#ffe9d3; --rouge:#b3261e; --rouge-fond:#fbd9d7;
+  --vert:#1e8e3e; --vert-fond:#dff3e4; --ombre:0 1px 3px rgba(20,30,50,.12);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--fond);color:var(--texte);
+  font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bleu);color:#fff;
+  padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;display:flex;align-items:center;gap:8px}
+header h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{background:none;border:0;color:#fff;font-size:22px;padding:4px 8px;min-width:40px}
+#synchro{font-size:12px;opacity:.9;white-space:nowrap}
+main{padding:12px 12px calc(90px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+h2{font-size:15px;color:var(--gris);text-transform:uppercase;letter-spacing:.04em;margin:18px 4px 8px}
+.carte{background:var(--carte);border-radius:12px;box-shadow:var(--ombre);margin-bottom:10px;overflow:hidden}
+.ligne{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--ligne);
+  text-decoration:none;color:inherit;min-height:52px}
+.ligne:last-child{border-bottom:0}
+.ligne .corps{flex:1;min-width:0}
+.ligne .titre{font-weight:600}
+.ligne .sous{font-size:13px;color:var(--gris);overflow:hidden;text-overflow:ellipsis}
+.ligne .fl{color:#9aa3ad;font-size:20px}
+.pastille{font-size:12px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.p-orange{background:var(--orange-fond);color:var(--orange)} .p-rouge{background:var(--rouge-fond);color:var(--rouge)}
+.p-vert{background:var(--vert-fond);color:var(--vert)} .p-gris{background:#eceff2;color:var(--gris)}
+.p-bleu{background:var(--bleu-clair);color:var(--bleu)}
+.onglets{display:flex;gap:6px;overflow-x:auto;margin:4px 0 10px;scrollbar-width:none}
+.onglets a{flex:none;padding:8px 14px;border-radius:20px;background:#fff;color:var(--texte);text-decoration:none;
+  font-size:14px;box-shadow:var(--ombre)}
+.onglets a.actif{background:var(--bleu);color:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:10px;
+  padding:12px 16px;font-size:16px;font-weight:600;background:var(--bleu);color:#fff;min-height:46px;cursor:pointer}
+.btn.sec{background:#fff;color:var(--bleu);box-shadow:inset 0 0 0 1.5px var(--bleu)}
+.btn.danger{background:#fff;color:var(--rouge);box-shadow:inset 0 0 0 1.5px var(--rouge)}
+.btn.orange{background:var(--orange)}
+.btn.plein{width:100%}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.btns .btn{flex:1 1 140px}
+.fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;border-radius:30px;
+  box-shadow:0 4px 12px rgba(0,0,0,.25);padding:14px 20px}
+label{display:block;font-size:14px;color:var(--gris);margin:12px 2px 4px}
+input,select,textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid #c9d0d8;border-radius:10px;
+  background:#fff;color:var(--texte)}
+textarea{min-height:120px;resize:vertical}
+.case{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid var(--ligne)}
+.case:last-child{border-bottom:0}
+.case input{width:22px;height:22px;flex:none;margin-top:1px}
+.grille2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.vide{color:var(--gris);text-align:center;padding:24px 12px}
+.info{background:var(--bleu-clair);color:#1b3a66;border-radius:10px;padding:12px 14px;font-size:14px;margin:8px 0}
+.alerte{background:var(--rouge-fond);color:var(--rouge);border-radius:10px;padding:12px 14px;font-size:14px;margin:8px 0}
+.note{padding:12px 14px;border-bottom:1px solid var(--ligne);white-space:pre-wrap}
+.note:last-child{border-bottom:0}
+.note .meta{font-size:12px;color:var(--gris);margin-bottom:3px;white-space:normal}
+#feuille{position:fixed;inset:0;background:rgba(10,20,35,.45);z-index:20;display:none;align-items:flex-end}
+#feuille.ouverte{display:flex}
+#feuille .boite{background:var(--fond);width:100%;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;
+  padding:16px 16px calc(20px + env(safe-area-inset-bottom))}
+#feuille h3{margin:0 0 6px;font-size:18px}
+#toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  background:#222b36;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:30;display:none;
+  max-width:90vw;text-align:center}
+.photo-mini{width:64px;height:64px;object-fit:cover;border-radius:8px;background:#dde3ea;flex:none}
+.attente{display:inline-block;width:18px;height:18px;border:3px solid #c9d6e8;border-top-color:var(--bleu);
+  border-radius:50%;animation:t 1s linear infinite;vertical-align:middle}
+@keyframes t{to{transform:rotate(360deg)}}
+@media (prefers-color-scheme: dark){
+  :root{--fond:#12161c;--carte:#1c222b;--texte:#e8ecf1;--gris:#9aa6b5;--ligne:#2a323d;--bleu-clair:#1f2c3f}
+  input,select,textarea{background:#1c222b;border-color:#38424f;color:var(--texte)}
+  .btn.sec,.btn.danger,.onglets a{background:#1c222b}
+  .info{color:#bcd2f0}
+}
+</style>
+</head>
+<body>
+<header>
+  <button id="retour" aria-label="Retour" hidden>‹</button>
+  <h1 id="titre">SuiviChantiers</h1>
+  <span id="synchro"></span>
+  <button id="btnReglages" aria-label="Réglages">⚙</button>
+</header>
+<main id="vue"></main>
+<div id="feuille"><div class="boite" id="feuilleContenu"></div></div>
+<div id="toast"></div>
+<input type="file" id="fichierPhoto" accept="image/*" capture="environment" multiple hidden>
+<script src="config.js"></script>
+<script src="msal-browser.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

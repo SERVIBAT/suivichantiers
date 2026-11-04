@@ -1,0 +1,83 @@
+SuiviChantiers sur le telephone (application web installable)
+==============================================================
+
+PRINCIPE
+ L'application du telephone lit et modifie le MEME fichier que le logiciel
+ du PC : chantiers.json, dans votre OneDrive (Documents\SuiviChantiers).
+ - Vous vous connectez avec votre compte Microsoft SERVIBAT.
+ - Sans reseau sur le chantier, vos saisies restent sur le telephone et
+   partent des que le telephone capte.
+ - Le logiciel du PC reprend tout seul les modifications du telephone
+   (toutes les 20 secondes), et inversement.
+ - Les photos de notes prises au telephone vont dans
+   <Chantier>\Photos ; sur le PC, onglet "Photos de notes" :
+   "Relire et ajouter des notes". (Ou lues directement sur le telephone
+   si vous mettez une cle API Claude dans ses Reglages.)
+
+Il faut le faire UNE SEULE FOIS, en 3 etapes (20 minutes environ).
+Si vous avez un service informatique, l'etape 2 peut lui etre confiee.
+
+------------------------------------------------------------------
+ETAPE 1 - Mettre le site en ligne (gratuit, GitHub Pages)
+------------------------------------------------------------------
+ Le site ne contient que le programme, AUCUNE donnee de chantier.
+ 1. Creez un compte sur https://github.com (gratuit).
+ 2. Bouton "+" > "New repository" : nom  suivichantiers , "Public",
+    cochez "Add a README file", "Create repository".
+ 3. "Add file" > "Upload files" : glissez TOUS les fichiers de ce
+    dossier "mobile" (index.html, app.js, config.js, sw.js,
+    manifest.webmanifest, msal-browser.min.js, les icones .png).
+    "Commit changes".
+ 4. "Settings" > "Pages" : Source "Deploy from a branch",
+    Branch "main", dossier "/ (root)", "Save".
+ 5. Une minute plus tard, l'adresse s'affiche, par exemple :
+        https://VOTRE-NOM.github.io/suivichantiers/
+    Notez-la (avec le / final).
+
+------------------------------------------------------------------
+ETAPE 2 - Autoriser l'application a ouvrir votre OneDrive
+------------------------------------------------------------------
+ 1. Allez sur https://entra.microsoft.com (compte SERVIBAT).
+ 2. "Applications" > "Inscriptions d'applications" > "Nouvelle inscription".
+    - Nom : SuiviChantiers mobile
+    - Types de comptes : "Comptes dans cet annuaire d'organisation uniquement"
+    - URI de redirection : choisissez "Application monopage (SPA)" et
+      collez l'adresse de l'etape 1 (ex. https://VOTRE-NOM.github.io/suivichantiers/)
+    - "S'inscrire".
+ 3. Sur la page qui s'ouvre, copiez :
+    - "ID d'application (client)"
+    - "ID de l'annuaire (locataire)"
+ 4. Menu "Autorisations de l'API" > "Ajouter une autorisation" >
+    "Microsoft Graph" > "Autorisations deleguees" > cochez
+    "Files.ReadWrite" (User.Read y est deja) > "Ajouter".
+    Si un bouton "Accorder un consentement d'administrateur" est
+    disponible, cliquez-le.
+ Si Entra vous refuse l'acces : demandez a l'administrateur Microsoft 365
+ de SERVIBAT de faire cette etape 2 (en lui donnant ce texte).
+
+------------------------------------------------------------------
+ETAPE 3 - Renseigner l'identifiant puis installer sur le telephone
+------------------------------------------------------------------
+ 1. Ouvrez config.js (bloc-notes) et remplissez :
+       clientId: "l'ID d'application (client)",
+       tenant:   "l'ID de l'annuaire (locataire)",
+       dossier:  "Documents/SuiviChantiers"
+    (le dossier exact est affiche dans SuiviChantiers > Version mobile)
+    Puis renvoyez config.js sur GitHub (Add file > Upload files).
+    (Autre solution : laisser config.js tel quel et taper ces valeurs
+    dans l'application, roue ⚙ Reglages.)
+ 2. Dans SuiviChantiers sur le PC : "📱 Version mobile..." > collez
+    l'adresse du site > "M'envoyer le lien par mail".
+ 3. Sur le telephone, ouvrez le lien :
+    - iPhone : dans Safari, bouton Partager > "Sur l'ecran d'accueil".
+    - Android : dans Chrome, menu ⋮ > "Installer l'application".
+ 4. Ouvrez l'icone "Chantiers" > "Se connecter avec Microsoft".
+    Vos chantiers apparaissent.
+
+DEPANNAGE
+ - "chantiers.json introuvable" : corrigez le dossier dans ⚙ Reglages
+   (voir SuiviChantiers > Version mobile, ligne "Dossier dans OneDrive").
+ - Les entreprises de DossierAdmin n'apparaissent pas : ouvrez une fois
+   SuiviChantiers sur le PC (il les recopie pour le telephone).
+ - Mise a jour du programme mobile : renvoyez les fichiers sur GitHub ;
+   le telephone la prend a l'ouverture suivante.
