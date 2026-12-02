@@ -1,14 +1,13 @@
 {
   "name": "SuiviChantiers",
   "short_name": "Chantiers",
-  "description": "Suivi des chantiers, notes par lot et relances des entreprises",
+  "description": "Suivi de chantiers : entreprises, notes et relances, maître d'ouvrage, planning, documents et comptes-rendus",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#eef1f5",
-  "theme_color": "#1f4e8c",
+  "background_color": "#f3f5f8",
+  "theme_color": "#17283f",
   "icons": [
     {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
     {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
