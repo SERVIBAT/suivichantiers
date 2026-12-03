@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maître d'œuvre</title>
+<meta name="theme-color" content="#17283f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Maître d'œuvre">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="menu">
+    <div class="marque"><div class="logo">MO</div><div><b>Maître d'œuvre</b><span>SERVIBAT CARAÏBES</span></div></div>
+    <nav id="navGlobale"></nav>
+    <div id="navMissions"></div>
+    <div class="menu-pied">
+      <a href="#/reglages" id="lienReglages"></a>
+      <div id="synchro"></div>
+    </div>
+  </aside>
+  <div id="voile"></div>
+  <div id="principal">
+    <header id="barre">
+      <button id="btnMenu" class="icone-btn" aria-label="Menu"></button>
+      <div class="titres"><div id="fil"></div><h1 id="titre">Maître d'œuvre</h1></div>
+      <div id="actions"></div>
+    </header>
+    <main id="vue"></main>
+  </div>
+</div>
+<div id="feuille"><div class="boite" id="feuilleContenu"></div></div>
+<div id="toast"></div>
+<script src="../config.js"></script>
+<script src="../msal-browser.min.js"></script>
+<script src="../jspdf.umd.min.js"></script>
+<script src="lib/exceljs.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/docx.min.js"></script>
+<script src="data/base.js"></script>
+<script src="data/avps.js"></script>
+<script src="avps.js"></script>
+<script src="core.js"></script>
+<script src="vue_avps.js"></script>
+<script src="vue_dqe.js"></script>
+<script src="vue_pc.js"></script>
+<script src="vue_act_det.js"></script>
+<script src="vue_base.js"></script>
+<script src="exports.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

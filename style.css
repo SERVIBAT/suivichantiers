@@ -197,7 +197,7 @@ img.sans{visibility:hidden}
 .gantt{overflow-x:auto;position:relative;user-select:none;-webkit-user-select:none}
 .g-l{display:flex;min-height:44px;border-bottom:1px solid var(--ligne)}
 .g-l:last-child{border-bottom:0}
-.g-lib{position:sticky;left:0;z-index:3;background:var(--carte);width:230px;flex:none;padding:6px 12px;border-right:1px solid var(--ligne);
+.g-lib{position:sticky;left:0;z-index:3;background:var(--carte);width:310px;flex:none;padding:6px 12px;border-right:1px solid var(--ligne);
   display:flex;flex-direction:column;justify-content:center;cursor:pointer}
 .g-lib b{font-size:13.5px} .g-lib span{font-size:12px;color:var(--gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .g-piste{position:relative;flex:none}
@@ -214,6 +214,24 @@ img.sans{visibility:hidden}
 .g-barre::before{left:0}.g-barre::after{right:0}
 .g-auj{position:absolute;top:0;bottom:0;width:2px;background:#e5484d;z-index:2;pointer-events:none}
 .g-def{position:absolute;top:11px;left:8px;font-size:12px}
+.g-lib .delai-champs{margin-top:4px}
+/* délai d'un lot (fiche du lot, planning) */
+.delai-champs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 10px;margin:6px 0 4px}
+.delai-champs label{margin-top:0}
+.delai-n{display:flex;gap:4px}
+.delai-n input{flex:1 1 60px}
+.delai-n select{flex:0 0 auto;width:auto;padding-left:6px;padding-right:4px}
+.delai-champs.compact{display:flex;gap:6px;align-items:center;margin:4px 0 0}
+.delai-champs.compact input,.delai-champs.compact select{padding:4px 6px;font-size:12.5px;border-radius:6px}
+.delai-champs.compact input[type=date]{width:132px;flex:none}
+.delai-champs.compact .delai-n input{width:58px;flex:none}
+.kpi-delai .s{margin-top:4px}
+.g3.g-lotkpi{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.ligne.sans-delai{flex-wrap:wrap;gap:8px}
+.obs-lot{border-bottom:1px solid var(--ligne)}
+.obs-lot:last-child{border-bottom:0}
+.obs-tete{display:flex;align-items:baseline;gap:4px;padding:10px 16px 2px;background:#f8fafc}
+.obs-tete .a-droite{margin-left:auto}
 
 /* feuille (formulaire) */
 #feuille{position:fixed;inset:0;background:rgba(10,20,35,.45);z-index:50;display:none;align-items:center;justify-content:center;padding:20px}
@@ -270,9 +288,21 @@ img.sans{visibility:hidden}
   .tableau.empile tr{display:block;border-bottom:1px solid var(--ligne);padding:8px 4px}
   .tableau.empile td{display:block;border:0;padding:2px 12px}
   .tableau.empile td[data-l]::before{content:attr(data-l) " : ";color:var(--gris);font-size:12.5px}
-  .g-lib{width:140px}
+  .g-lib{width:170px;padding:6px 8px}
+  .g-lib .delai-champs input[type=date]{display:none}
+  .g3.g-lotkpi{grid-template-columns:minmax(0,1fr)}
+  .ligne.sans-delai .delai-champs{flex-basis:100%}
+  .ligne.sans-delai .delai-champs input[type=date]{flex:1;width:auto}
+  .delai-champs:not(.compact){grid-template-columns:1fr 1fr}
+  .delai-champs.compact input,.delai-champs.compact select{font-size:16px}
   .ajout{flex-wrap:wrap}
   .ajout input[type=date]{width:auto;flex:1}
   input,select,textarea{font-size:16px}
 }
 @media print{#menu,#barre,.onglets{display:none}#principal{margin:0}}
+
+/* relances du jour regroupées par entreprise */
+.rel-ent{border-bottom:1px solid var(--ligne)}
+.rel-ent:last-child{border-bottom:0}
+.rel-tete{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:10px 16px 4px;background:#f8fafc}
+.rel-ent .ligne{padding-left:28px;border-bottom:0;min-height:44px}

@@ -357,6 +357,24 @@ function relancesDues() {
   }
   return [...g.values()].sort((a, b) => a.chantier.nom.localeCompare(b.chantier.nom));
 }
+// relances du jour regroupées par entreprise (une même entreprise sur plusieurs chantiers ou plusieurs lots)
+function relancesParEntreprise(dues) {
+  const emailVersRef = new Map();
+  for (const g of dues) if (g.ref && g.email) emailVersRef.set(g.email.trim().toLowerCase(), g.ref);
+  const m = new Map();
+  for (const g of dues) {
+    const mail = (g.email || "").trim().toLowerCase();
+    const nom = libelle(g.fiche) || (g.fiche && g.fiche.societe) || "";
+    const cle = g.ref || emailVersRef.get(mail) || mail || (nom ? "n:" + sansAccent(nom).toLowerCase() : "lot:" + g.chantier.id + g.points[0].lot);
+    if (!m.has(cle)) m.set(cle, {nom: "", email: "", groupes: []});
+    const e = m.get(cle);
+    e.groupes.push(g);
+    if (!e.nom) e.nom = nom || g.email || "Lot " + libLot(g.points[0].lot) + " (pas d'entreprise)";
+    if (!e.email && g.email) e.email = g.email;
+  }
+  for (const e of m.values()) e.groupes.sort((a, b) => a.chantier.nom.localeCompare(b.chantier.nom));
+  return [...m.values()].sort((a, b) => a.nom.localeCompare(b.nom));
+}
 function entreprisesDuChantier(cid) {
   const c = chantier(cid) || {}, g = new Map();
   for (const lot of c.lots || []) {
@@ -480,6 +498,69 @@ function etatDelai(aff) {
   if (f < j) return ["retard", "En retard", "p-rouge"];
   if (d <= j) return ["cours", "En cours", "p-bleu"];
   return ["avenir", "Démarre le " + fr(d), "p-gris"];
+}
+/* délai d'un lot pour le planning : nombre + unité (jours ou semaines), la fin en découle */
+const UNITE_DELAI = {j: ["jour", "jours"], sem: ["semaine", "semaines"]};
+const joursDelai = (n, u) => Math.max(1, Math.round(+n * (u === "sem" ? 7 : 1)));
+function delaiDe(aff) {
+  if (+aff.delai > 0) return {n: +aff.delai, u: aff.delai_unite === "j" ? "j" : "sem"};
+  if (iso(aff.debut) && iso(aff.fin)) {
+    const j = joursEntre(aff.debut, aff.fin) + 1;
+    return j % 7 === 0 ? {n: j / 7, u: "sem"} : {n: j, u: "j"};
+  }
+  return {n: "", u: "sem"};
+}
+const texteDelai = aff => { const d = delaiDe(aff); return d.n ? `${d.n} ${UNITE_DELAI[d.u][d.n > 1 ? 1 : 0]}` : ""; };
+// recalcule le délai depuis les dates (après un glisser sur le planning ou une fin saisie)
+function delaiDepuisDates(a) {
+  if (!iso(a.debut) || !iso(a.fin)) { a.delai = null; return; }
+  const j = joursEntre(a.debut, a.fin) + 1;
+  if ((a.delai_unite || "sem") === "sem" && j % 7 === 0) { a.delai = j / 7; a.delai_unite = "sem"; }
+  else { a.delai = j; a.delai_unite = "j"; }
+}
+// change le début et/ou le délai d'un lot ; la fin est recalculée
+function changerDelai(cid, lot, {debut, n, u}) {
+  const c = chantier(cid);
+  c.affectations = c.affectations || {};
+  const a = c.affectations[lot] = c.affectations[lot] || {};
+  const act = delaiDe(a);
+  if (!(+a.delai > 0) && act.n) { a.delai = act.n; a.delai_unite = act.u; }
+  if (debut !== undefined) a.debut = debut || null;
+  if (n !== undefined) a.delai = +n > 0 ? +n : null;
+  if (u) a.delai_unite = u;
+  if (!a.delai_unite) a.delai_unite = "sem";
+  if (a.delai && !iso(a.debut) && debut === undefined) a.debut = iso(c.debut) && iso(c.debut) > aujourdhui() ? iso(c.debut) : aujourdhui();
+  if (!iso(a.debut)) a.fin = null;
+  else if (a.delai) a.fin = plusJours(a.debut, joursDelai(a.delai, a.delai_unite) - 1);
+  else if (!iso(a.fin) || a.fin < a.debut) a.fin = plusJours(a.debut, 13);
+  enregistrer(c);
+  return a;
+}
+// petits champs « début + délai » réutilisés sur la fiche du lot et sur le planning
+function champsDelai(lot, aff, compact = false) {
+  const d = delaiDe(aff), k = esc(lot);
+  return `<div class="delai-champs${compact ? " compact" : ""}" data-delai="${k}">
+    ${compact ? "" : `<div><label>Début</label>`}<input type="date" data-dd="debut" value="${iso(aff.debut) || ""}" title="Début">${compact ? "" : `</div>`}
+    ${compact ? "" : `<div><label>Délai</label>`}<div class="delai-n"><input type="number" min="0" step="${d.u === "sem" ? 0.5 : 1}" data-dd="n" value="${d.n}" placeholder="délai" title="Délai">
+      <select data-dd="u" title="Unité">${Object.entries(UNITE_DELAI).map(([v, l]) => `<option value="${v}" ${v === d.u ? "selected" : ""}>${compact ? (v === "sem" ? "sem." : "j") : l[1]}</option>`).join("")}</select></div>${compact ? "" : `</div>`}
+    ${compact ? "" : `<div><label>Fin</label><input type="date" data-dd="fin" value="${iso(aff.fin) || ""}" title="Fin"></div>`}</div>`;
+}
+function brancherDelais(cid, apres) {
+  tous("[data-delai]", boite => {
+    const lot = boite.dataset.delai, v = s => boite.querySelector(`[data-dd="${s}"]`);
+    boite.onclick = ev => ev.stopPropagation();
+    const fait = a => { toast(a.debut && a.fin ? `${libLot(lot)} : ${fr(a.debut)} → ${fr(a.fin)}` : `${libLot(lot)} : délai retiré`, 1800); apres(); };
+    v("debut").onchange = () => fait(changerDelai(cid, lot, {debut: v("debut").value || null}));
+    v("n").onchange = () => fait(changerDelai(cid, lot, {n: v("n").value}));
+    v("u").onchange = () => fait(changerDelai(cid, lot, {u: v("u").value}));
+    if (v("fin")) v("fin").onchange = () => {
+      const c = chantier(cid), a = (c.affectations = c.affectations || {})[lot] = c.affectations[lot] || {};
+      const f = v("fin").value || null;
+      if (f && iso(a.debut) && f < iso(a.debut)) { toast("La fin est avant le début"); return apres(); }
+      a.fin = f; if (f && !iso(a.debut)) a.debut = f;
+      delaiDepuisDates(a); enregistrer(c); fait(a);
+    };
+  });
 }
 function contactsLot(cid, lot) {
   const aff = affectation(cid, lot), f = contact(aff.ref) || {};
@@ -614,7 +695,8 @@ const PAGES = [["", "Synthèse", "synthese"], ["entreprises", "Entreprises", "en
 function rendreMenu() {
   const [a, b, c] = route;
   const dus = relancesDues().reduce((n, g) => n + g.points.length, 0);
-  $("#navGlobale").innerHTML = `<a href="#/" class="${!a ? "actif" : ""}">${ico("accueil")} Tableau de bord${dus ? `<span class="compte">${dus}</span>` : ""}</a>`;
+  $("#navGlobale").innerHTML = `<a href="#/" class="${!a ? "actif" : ""}">${ico("accueil")} Tableau de bord${dus ? `<span class="compte">${dus}</span>` : ""}</a>
+    <a href="./moe/">${ico("cr")} Maître d'œuvre</a>`;
   const ch = a === "c" ? chantier(b) : null;
   let h = "";
   if (ch) {
@@ -701,17 +783,23 @@ function vueAccueil() {
   if (!compte) h += `<div class="info">Non connecté à OneDrive : vos saisies restent sur cet appareil. <a href="#" id="cx">Se connecter</a></div>`;
   h += `<div class="grille g4">
     <div class="kpi"><div class="l">Chantiers en cours</div><div class="v">${actifs.length}</div></div>
-    <div class="kpi ${dues.length ? "orange" : ""}"><div class="l">Relances du jour</div><div class="v">${dues.length}</div><div class="s">mail${dues.length > 1 ? "s" : ""} à préparer</div></div>
+    <div class="kpi ${dues.length ? "orange" : ""}"><div class="l">Relances du jour</div><div class="v">${dues.length}</div><div class="s">mail${dues.length > 1 ? "s" : ""} à préparer · ${relancesParEntreprise(dues).length} entreprise${relancesParEntreprise(dues).length > 1 ? "s" : ""}</div></div>
     <div class="kpi ${retards ? "rouge" : ""}"><div class="l">Notes à faire</div><div class="v">${ouverts.length}</div><div class="s">${retards} en retard</div></div>
     <div class="kpi"><div class="l">Validations MOA en attente</div><div class="v">${valAtt}</div></div></div>`;
+  const ents = relancesParEntreprise(dues);
   if (dues.length) {
-    h += `<h2>${ico("mail")} Relances du jour</h2><div class="carte">`;
-    dues.forEach((g, i) => {
-      const retard = g.points.some(p => etatPoint(p)[0] === "en_retard");
-      h += `<a class="ligne" href="#" data-rel="${i}"><div class="corps"><div class="titre">${esc(libelle(g.fiche) || g.email || "Lot " + libLot(g.points[0].lot))}</div>
-        <div class="sous">${esc(g.chantier.nom)} · ${g.points.length} note${g.points.length > 1 ? "s" : ""} : ${esc(court(g.points.map(p => p.texte).join(" · "), 90))}</div></div>
-        <span class="pastille ${retard ? "p-rouge" : "p-orange"}">Relancer</span></a>`;
-    });
+    h += `<h2>${ico("mail")} Relances du jour<span class="a-droite sous">${ents.length} entreprise${ents.length > 1 ? "s" : ""}</span></h2><div class="carte">`;
+    for (const e of ents) {
+      const n = e.groupes.reduce((t, g) => t + g.points.length, 0);
+      h += `<div class="rel-ent"><div class="rel-tete"><b>${esc(e.nom)}</b><span class="sous">${n} note${n > 1 ? "s" : ""} · ${e.groupes.length} chantier${e.groupes.length > 1 ? "s" : ""}${e.email ? " · " + esc(e.email) : ""}</span></div>`;
+      for (const g of e.groupes) {
+        const retard = g.points.some(p => etatPoint(p)[0] === "en_retard");
+        h += `<a class="ligne" href="#" data-rel="${dues.indexOf(g)}"><div class="corps"><div class="titre">${esc(g.chantier.nom)}</div>
+          <div class="sous">${g.points.length} note${g.points.length > 1 ? "s" : ""} (${esc([...new Set(g.points.map(p => libLot(p.lot)))].join(", "))}) : ${esc(court(g.points.map(p => p.texte).join(" · "), 90))}</div></div>
+          <span class="pastille ${retard ? "p-rouge" : "p-orange"}">Relancer</span></a>`;
+      }
+      h += `</div>`;
+    }
     h += `</div>`;
   }
   h += `<h2>${ico("chantiers")} Chantiers en cours</h2>`;
@@ -900,9 +988,10 @@ function vueLot(cid, lot) {
       ${k.fiche && k.fiche.note ? `<span>${etoiles(k.fiche.note)}</span>` : ""}</div></div>
       ${k.societe || k.email ? `<span class="pastille p-vert">Entreprise retenue</span>` : `<button class="btn" id="choisirEnt">Choisir l'entreprise</button>`}</div>
       ${autres.length ? `<div class="info" style="margin-bottom:0">Cette entreprise a aussi : <b>${autres.map(libLot).map(esc).join(", ")}</b>. Le mail de relance regroupe tous ses lots.</div>` : ""}</div>`;
-  h += `<div class="grille g3" style="margin-bottom:16px">
-    <div class="kpi" id="kDelai" style="cursor:pointer"><div class="l">Délai d'intervention</div><div class="v" style="font-size:16px">${aff.debut && aff.fin ? `${fr(aff.debut)} → ${fr(aff.fin)}` : "À définir"}</div>
-      <div class="s"><span class="pastille ${e[2]}">${esc(e[1])}</span> ${aff.debut && aff.fin ? semaines(aff.debut, aff.fin) : ""}${+aff.avancement ? ` · ${+aff.avancement} %` : ""}</div></div>
+  h += `<div class="grille g3 g-lotkpi" style="margin-bottom:16px">
+    <div class="kpi kpi-delai"><div class="l">Délai pour le planning <a href="#/c/${cid}/planning" class="sous" style="float:right">voir le planning</a></div>
+      ${champsDelai(lot, aff)}
+      <div class="s"><span class="pastille ${e[2]}">${esc(e[1])}</span>${+aff.avancement ? ` · ${+aff.avancement} %` : ""}</div></div>
     <div class="kpi ${ret ? "rouge" : ""}"><div class="l">Notes à faire</div><div class="v">${pts.length}</div><div class="s">${ret ? ret + " en retard" : "aucune en retard"}</div></div>
     <div class="kpi"><div class="l">Prochaine relance</div><div class="v" style="font-size:16px">${prochaine ? (prochaine <= aujourdhui() ? "Aujourd'hui" : fr(prochaine)) : "—"}</div></div></div>`;
   const ns = notesDe(cid, lot);
@@ -913,7 +1002,7 @@ function vueLot(cid, lot) {
   vue(h);
   lier("#modAff", () => feuilleAffectation(cid, lot));
   lier("#choisirEnt", () => feuilleAffectation(cid, lot));
-  lier("#kDelai", () => feuilleAffectation(cid, lot));
+  brancherDelais(cid, () => vueLot(cid, lot));
   lier("#relancer", () => relancerEntreprise(cid, lot));
   lier("#nvNote", () => feuilleNote(cid, lot, null));
   brancherPoints(cid); brancherBlocs(cid);
@@ -1016,23 +1105,25 @@ function feuilleValidation(cid, lot, v) {
 function vuePlanning(cid) {
   const c = chantier(cid);
   entete("Planning", filChantier(c, "Planning"), `<button class="btn sec" id="modDates">${ico("edit")}<span class="txt-l">Dates du chantier</span></button>`, true);
-  const lignes = planningLignes(cid);
+  const toutes = planningLignes(cid), lignes = toutes.filter(l => l.debut && l.fin), sans = toutes.filter(l => !(l.debut && l.fin));
   let h = ongletsMobiles(cid, "planning");
   h += `<div class="carte"><div class="carte-tete"><h3>${ico("planning")} Planning des interventions</h3>
-    <span class="sous aide">Glissez une barre pour la déplacer, tirez ses bords pour changer le délai · cliquez sur un lot pour saisir les dates</span></div>
-    <div class="gantt" id="gantt"></div></div>
-    <div class="sous" style="display:flex;gap:14px;flex-wrap:wrap"><span><span class="pastille p-bleu">■</span> prévu / en cours</span><span><span class="pastille p-rouge">■</span> en retard</span><span><span class="pastille p-vert">■</span> terminé</span><span style="color:#e5484d">│ aujourd'hui</span></div>`;
+    <span class="sous aide">Modifiez le début ou le délai à gauche, ou glissez une barre (bords = changer le délai) · cliquez sur un lot pour l'entreprise et l'avancement</span></div>
+    ${lignes.length ? `<div class="gantt" id="gantt"></div>` : `<div class="vide">Aucun lot n'a encore de délai. Indiquez un délai ci-dessous ou dans la fiche du lot.</div>`}</div>`;
+  if (lignes.length) h += `<div class="sous" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px"><span><span class="pastille p-bleu">■</span> prévu / en cours</span><span><span class="pastille p-rouge">■</span> en retard</span><span><span class="pastille p-vert">■</span> terminé</span><span style="color:#e5484d">│ aujourd'hui</span></div>`;
+  if (sans.length) h += `<div class="carte"><div class="carte-tete"><h3>Lots sans délai</h3><span class="sous">indiquez un délai pour les faire apparaître sur le planning</span></div>
+    ${sans.map(l => `<div class="ligne sans-delai"><div class="corps"><b>${esc(l.lib)}</b><div class="sous">${esc(l.ent || "—")}</div></div>${champsDelai(l.lot, affectation(cid, l.lot), true)}</div>`).join("")}</div>`;
   vue(h);
-  dessinerGantt(cid, lignes);
+  if (lignes.length) dessinerGantt(cid, lignes);
+  brancherDelais(cid, () => vuePlanning(cid));
   lier("#modDates", () => feuilleChantier(c));
 }
+// le planning ne couvre que la période des barres (semaines entières), pas tout le chantier
 function bornesPlanning(cid, lignes) {
-  const c = chantier(cid);
-  const ds = [aujourdhui(), iso(c.debut), iso(c.fin_prevue), ...lignes.flatMap(l => [l.debut, l.fin])].filter(Boolean).sort();
-  let d0 = dateDe(ds[0]), d1 = dateDe(ds[ds.length - 1]);
-  d0.setDate(d0.getDate() - 7); d1.setDate(d1.getDate() + 14);
-  if ((d1 - d0) / 864e5 < 60) d1 = new Date(d0.getTime() + 60 * 864e5);
-  d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7));           // lundi
+  const ds = lignes.filter(l => l.debut && l.fin).flatMap(l => [l.debut, l.fin]).sort();
+  let d0 = dateDe(ds[0] || aujourdhui()), d1 = dateDe(ds[ds.length - 1] || plusJours(aujourdhui(), 27));
+  d0.setDate(d0.getDate() - ((d0.getDay() + 6) % 7));           // lundi de la première semaine
+  d1.setDate(d1.getDate() + (7 - d1.getDay()) % 7);             // dimanche de la dernière semaine
   return [d0, Math.round((d1 - d0) / 864e5) + 1];
 }
 function numSemaine(d) {
@@ -1041,9 +1132,10 @@ function numSemaine(d) {
   return Math.ceil(((t - new Date(Date.UTC(t.getUTCFullYear(), 0, 1))) / 864e5 + 1) / 7);
 }
 function dessinerGantt(cid, lignes) {
-  const c = chantier(cid), boite = $("#gantt");
+  const boite = $("#gantt");
   const [d0, nj] = bornesPlanning(cid, lignes);
-  const larg = boite.clientWidth - (innerWidth <= 900 ? 140 : 230) - 2;
+  const LIB = innerWidth <= 900 ? 170 : 310;
+  const larg = boite.clientWidth - LIB - 2;
   const px = Math.max(4, Math.min(40, larg / nj));
   const W = Math.round(px * nj);
   const xDe = i => Math.round(joursEntre(isoJour(d0), i) * px);
@@ -1051,26 +1143,22 @@ function dessinerGantt(cid, lignes) {
   let mois = "", sem = "";
   for (let i = 0; i < nj; i++) {
     const d = new Date(d0); d.setDate(d.getDate() + i);
-    if (d.getDate() === 1 || (i === 0 && d.getDate() < 20)) mois += `<div class="g-mois" style="left:${i * px}px">${d.toLocaleDateString("fr-FR", {month: "long", year: "numeric"})}</div>`;
+    if (d.getDate() === 1 || (i === 0 && d.getDate() < 25)) mois += `<div class="g-mois" style="left:${i * px}px;width:${Math.min(nj - i, Math.round((new Date(d.getFullYear(), d.getMonth() + 1, 1) - d) / 864e5)) * px}px">${d.toLocaleDateString("fr-FR", px * 20 >= 110 ? {month: "long", year: "numeric"} : {month: "short", year: "2-digit"})}</div>`;
     if (d.getDay() === 1) sem += `<div class="g-sem" style="left:${i * px}px;width:${px * 7}px">${px * 7 >= 34 ? "S" + numSemaine(d) + (px * 7 >= 60 ? " · " + d.getDate() : "") : ""}</div>`;
   }
-  let h = `<div class="g-l g-tete"><div class="g-lib"><b>Lot</b><span>Entreprise</span></div><div class="g-piste" style="width:${W}px;height:44px">${mois}${sem}</div></div>`;
-  if (c.debut && c.fin_prevue) h += `<div class="g-l"><div class="g-lib" data-glib="__chantier"><b>Chantier</b><span>${fr(c.debut)} → ${fr(c.fin_prevue)}</span></div><div class="g-piste" style="width:${W}px;${fond}">
-    <div class="g-barre chantier" style="left:${xDe(iso(c.debut))}px;width:${Math.max(px, (joursEntre(c.debut, c.fin_prevue) + 1) * px)}px"><span>${semaines(c.debut, c.fin_prevue)}</span></div></div></div>`;
+  let h = `<div class="g-l g-tete"><div class="g-lib"><b>Lot</b><span>Début · délai</span></div><div class="g-piste" style="width:${W}px;height:44px">${mois}${sem}</div></div>`;
   for (const l of lignes) {
-    h += `<div class="g-l"><div class="g-lib" data-glib="${esc(l.lot)}"><b>${esc(l.lib)}</b><span>${esc(l.ent || "—")}</span></div><div class="g-piste" style="width:${W}px;${fond}" data-piste="${esc(l.lot)}">`;
-    if (l.debut && l.fin) h += `<div class="g-barre ${l.etat === "retard" ? "retard" : l.etat === "fini" ? "fini" : ""}" data-barre="${esc(l.lot)}" style="left:${xDe(l.debut)}px;width:${Math.max(px, (joursEntre(l.debut, l.fin) + 1) * px)}px" title="${esc(l.lib)} : ${fr(l.debut)} → ${fr(l.fin)}"><i style="width:${Math.min(100, l.av)}%"></i><span>${esc(l.ent || l.lib)}${l.av ? " · " + l.av + " %" : ""}</span></div>`;
-    else h += `<span class="g-def sous">— <a href="#" data-defdelai="${esc(l.lot)}">définir le délai</a></span>`;
+    h += `<div class="g-l"><div class="g-lib" data-glib="${esc(l.lot)}"><b>${esc(l.lib)}</b><span>${esc(l.ent || "—")}</span>${champsDelai(l.lot, affectation(cid, l.lot), true)}</div><div class="g-piste" style="width:${W}px;${fond}" data-piste="${esc(l.lot)}">`;
+    h += `<div class="g-barre ${l.etat === "retard" ? "retard" : l.etat === "fini" ? "fini" : ""}" data-barre="${esc(l.lot)}" style="left:${xDe(l.debut)}px;width:${Math.max(px, (joursEntre(l.debut, l.fin) + 1) * px)}px" title="${esc(l.lib)} : ${fr(l.debut)} → ${fr(l.fin)} (${esc(texteDelai(affectation(cid, l.lot)))})"><i style="width:${Math.min(100, l.av)}%"></i><span>${esc(l.ent || l.lib)}${l.av ? " · " + l.av + " %" : ""}</span></div>`;
     h += `</div></div>`;
   }
-  if (!lignes.length) h += `<div class="vide">Aucun lot sur ce chantier.</div>`;
-  boite.innerHTML = h + `<div class="g-auj" style="left:${(innerWidth <= 900 ? 140 : 230) + xDe(aujourdhui()) + px / 2}px"></div>`;
-  tous("[data-glib]", e => e.onclick = () => e.dataset.glib === "__chantier" ? feuilleChantier(c) : feuilleAffectation(cid, e.dataset.glib));
-  tous("[data-defdelai]", e => e.onclick = ev => { ev.preventDefault(); feuilleAffectation(cid, e.dataset.defdelai); });
+  const xa = xDe(aujourdhui());
+  boite.innerHTML = h + (xa >= 0 && xa <= W ? `<div class="g-auj" style="left:${LIB + xa + px / 2}px"></div>` : "");
+  tous("[data-glib]", e => e.onclick = () => feuilleAffectation(cid, e.dataset.glib));
   tous("[data-barre]", b => {
     b.onpointerdown = ev => {
       ev.preventDefault();
-      const lot = b.dataset.barre, aff = affectation(cid, lot), r = b.getBoundingClientRect();
+      const lot = b.dataset.barre, r = b.getBoundingClientRect();
       const mode = ev.clientX - r.left < 8 ? "debut" : r.right - ev.clientX < 8 ? "fin" : "tout";
       const x0 = ev.clientX, g0 = b.offsetLeft, w0 = b.offsetWidth;
       let dj = 0;
@@ -1089,7 +1177,8 @@ function dessinerGantt(cid, lignes) {
         if (mode !== "fin") a.debut = plusJours(a.debut, dj);
         if (mode !== "debut") a.fin = plusJours(a.fin, dj);
         if (a.fin < a.debut) a.fin = a.debut;
-        enregistrer(c2); toast(`${libLot(lot)} : ${fr(a.debut)} → ${fr(a.fin)}`); vuePlanning(cid);
+        if (mode !== "tout") delaiDepuisDates(a);
+        enregistrer(c2); toast(`${libLot(lot)} : ${fr(a.debut)} → ${fr(a.fin)} · ${texteDelai(a)}`); vuePlanning(cid);
       };
     };
   });
@@ -1297,7 +1386,7 @@ function nouveauCR(cid) {
   const c = chantier(cid), prec = crsDe(cid)[0];
   const cr = {id: nouvelId(), chantier_id: cid, numero: ((prec || {}).numero || 0) + 1, date: aujourdhui(), prochaine: plusJours(aujourdhui(), 7),
     couverture: c.photo_couverture || null, presences: {}, dest: {}, observations: "",
-    options: {points: true, photos: true, leves: true, planning: true, moa: false},
+    options: {obs: true, obs_nouvelles: false, points: true, photos: true, leves: true, planning: true, moa: false},
     documents: docsAJour(cid).map(d => d.id), cree_le: horodatage()};
   data.comptes_rendus.push(cr); enregistrer(cr);
   allerA(`#/c/${cid}/cr/${cr.id}`);
@@ -1309,15 +1398,27 @@ function contenuCR(cr) {
   const cid = cr.chantier_id, c = chantier(cid), prec = crPrecedent(cr);
   const ouverts = pointsDe(cid, null, true);
   const leves = data.points.filter(p => p.chantier_id === cid && p.etat !== "ouvert" && (!prec || (iso(p.fait_le) || "") >= iso(prec.date)) && (iso(p.fait_le) || "") <= iso(cr.date));
-  return {c, prec, ouverts, leves, vals: validationsDe(cid), docs: (cr.documents || []).map(i => data.documents.find(d => d.id === i)).filter(Boolean),
+  // observations de chaque lot (toutes, ou seulement celles depuis le compte-rendu précédent)
+  const o = cr.options || {}, jCR = iso(cr.date) || aujourdhui();
+  const obs = data.notes.filter(n => n.chantier_id === cid && (n.texte || "").trim() && (iso(n.date) || "") <= jCR
+      && (!o.obs_nouvelles || !prec || (iso(n.date) || "") > iso(prec.date)))
+    .sort((a, b) => ordreLot(a.lot) - ordreLot(b.lot) || ((a.date || "") + (a.cree_le || "")).localeCompare((b.date || "") + (b.cree_le || "")));
+  return {c, prec, ouverts, leves, obs, vals: validationsDe(cid), docs: (cr.documents || []).map(i => data.documents.find(d => d.id === i)).filter(Boolean),
     inter: intervenantsDe(cid)};
+}
+// regroupe les observations par lot, dans l'ordre des lots
+function lotsObs(notes) {
+  const m = new Map();
+  for (const n of notes) { if (!m.has(n.lot)) m.set(n.lot, []); m.get(n.lot).push(n); }
+  return [...m.entries()].sort((a, b) => ordreLot(a[0]) - ordreLot(b[0]));
 }
 function vueCR(cid, crid) {
   const cr = data.comptes_rendus.find(r => r.id === crid), K = contenuCR(cr), c = K.c;
   entete(`Compte-rendu n°${cr.numero}`, filChantier(c, `<a href="#/c/${cid}/cr">Comptes-rendus</a> › n°${cr.numero}`),
     `<button class="btn sec" id="apercu">${ico("pdf")}<span class="txt-l">Aperçu PDF</span></button>
      <button class="btn orange" id="envoyer">${ico("envoi")}<span class="txt-l">Envoyer aux intervenants</span></button>`, true);
-  cr.options = cr.options || {}; cr.presences = cr.presences || {}; cr.dest = cr.dest || {};
+  cr.options = cr.options || {}; if (cr.options.obs === undefined) cr.options.obs = true;
+  cr.presences = cr.presences || {}; cr.dest = cr.dest || {};
   const cv = photo(cr.couverture);
   const nbPh = K.ouverts.reduce((n, p) => n + (p.photos || []).length, 0);
   let h = ongletsMobiles(cid, "cr");
@@ -1341,13 +1442,20 @@ function vueCR(cid, crid) {
   h += `<div class="grille g2"><div><h2>${ico("note")} Observations générales<span class="a-droite"><button class="btn sec petit" id="repNG">Reprendre la note générale</button></span></h2>
       <div class="carte" style="padding:10px"><textarea id="crObs" style="min-height:190px;border:0;outline:0" placeholder="Avancement général, décisions prises, sécurité, propreté…">${esc(cr.observations || "")}</textarea></div></div>
     <div><h2>${ico("cr")} Contenu du compte-rendu</h2><div class="carte">
-      ${[["points", "Notes non faites, par entreprise", `${K.ouverts.length} note(s)`], ["photos", "Avec les photos des notes", `${nbPh} photo(s)`],
+      ${[["obs", "Observations de chaque lot", `${K.obs.length} observation(s)`],
+         ["obs_nouvelles", "… seulement celles depuis le compte-rendu précédent", K.prec ? `après le n°${K.prec.numero} du ${fr(K.prec.date)}` : "pas de compte-rendu précédent : toutes"],
+         ["points", "Notes non faites, par entreprise", `${K.ouverts.length} note(s)`], ["photos", "Avec les photos des notes", `${nbPh} photo(s)`],
          ["leves", "Notes réalisées depuis le dernier compte-rendu", `${K.leves.length} note(s)`], ["planning", "Planning de Gantt", ""],
          ["moa", "Validations du maître d'ouvrage", `${K.vals.length} validation(s)`]].map(([k, t, s]) =>
         `<label class="interrupteur" style="margin:0"><input type="checkbox" data-opt="${k}" ${cr.options[k] ? "checked" : ""}><div><b style="color:var(--texte)">${t}</b><span class="sous">${s}</span></div></label>`).join("")}</div>
     <h2>${ico("documents")} Documents joints au mail</h2><div class="carte">${docsAJour(cid).map(d =>
       `<label class="interrupteur" style="margin:0"><input type="checkbox" data-jdoc="${d.id}" ${(cr.documents || []).includes(d.id) ? "checked" : ""}><div><b style="color:var(--texte)">${esc(d.titre)}${d.indice ? " — ind. " + esc(d.indice) : ""}</b><span class="sous">${esc(libLot(d.lot))} · ${esc(d.nom || "")}</span></div></label>`).join("")
       || `<div class="vide">Aucun document à jour. <a href="#/c/${cid}/documents">Ajouter</a></div>`}</div></div></div>
+    <h2>${ico("note")} Observations de chaque lot<span class="a-droite sous">${cr.options.obs ? "dans le compte-rendu" : "non incluses"}</span></h2>
+    <div class="carte">${lotsObs(K.obs).map(([lot, ns]) => `<div class="obs-lot"><div class="obs-tete"><b>${esc(libLot(lot))}</b>${lot !== GENERAL && contactsLot(cid, lot).societe ? `<span class="sous"> — ${esc(contactsLot(cid, lot).societe)}</span>` : ""}
+        <a class="sous a-droite" href="#/c/${cid}/${lot === GENERAL ? "general" : "lot/" + encodeURIComponent(lot)}">ouvrir</a></div>
+        ${ns.map(n => `<div class="ligne" data-note="${n.id}" style="align-items:flex-start;cursor:pointer"><div class="corps"><div class="sous">${fr(n.date)}</div><div style="white-space:pre-wrap">${esc(n.texte)}</div></div></div>`).join("")}</div>`).join("")
+      || `<div class="vide">Aucune observation sur les lots${cr.options.obs_nouvelles && K.prec ? " depuis le compte-rendu précédent" : ""}. Ajoutez-les dans la fiche de chaque lot (Entreprises › lot › Observation).</div>`}</div>
     <div class="btns"><button class="btn danger" id="supCR">Supprimer ce compte-rendu</button></div>`;
   vue(h);
   edition = true;
@@ -1371,7 +1479,8 @@ function vueCR(cid, crid) {
     const k = b.parentNode.dataset.pres, s = cr.presences[k] === b.dataset.s ? "" : b.dataset.s;
     cr.presences[k] = s; b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.s === s)); sauver();
   });
-  tous("[data-opt]", e => e.onchange = () => { cr.options[e.dataset.opt] = e.checked; sauver(); });
+  tous("[data-opt]", e => e.onchange = () => { cr.options[e.dataset.opt] = e.checked; sauver(); if (e.dataset.opt.startsWith("obs")) vueCR(cid, crid); });
+  tous("[data-note]", e => e.onclick = () => feuilleNote(cid, null, data.notes.find(n => n.id === e.dataset.note)));
   tous("[data-jdoc]", e => e.onchange = () => { cr.documents = [...document.querySelectorAll("[data-jdoc]:checked")].map(x => x.dataset.jdoc); sauver(); });
   $("#ajInt").onclick = () => feuilleIntervenant(cid, null, () => vueCR(cid, crid));
   tous("[data-modint]", e => e.onclick = ev => { ev.preventDefault(); feuilleIntervenant(cid, (c.intervenants || []).find(i => i.id === e.dataset.modint), () => vueCR(cid, crid)); });
@@ -1502,6 +1611,28 @@ async function genererPDF(cr) {
 
   /* --- observations */
   if ((cr.observations || "").trim()) { section("Observations générales"); para(cr.observations, 10); }
+
+  /* --- observations de chaque lot */
+  if (o.obs !== false && K.obs.length) {
+    section(o.obs_nouvelles && K.prec ? `Observations par lot depuis le compte-rendu n°${K.prec.numero}` : "Observations par lot");
+    for (const [lot, ns] of lotsObs(K.obs)) {
+      const k = contactsLot(c.id, lot);
+      place(18);
+      doc.setFillColor(232, 239, 249); doc.rect(M, y, L, 7.5, "F");
+      police(10, "bold", NAVY); doc.text(T(libLot(lot).toUpperCase() + (lot !== GENERAL && (k.societe || k.email) ? "  —  " + (k.societe || k.email) : "")), M + 2.5, y + 5.1);
+      y += 10;
+      for (const n of ns) {
+        police(9.8); const ls = T(n.texte).trim().split("\n").flatMap(b => b.trim() ? doc.splitTextToSize(b, L - 30) : [""]);
+        place(Math.min(ls.length, 4) * 4.3 + 2);
+        police(8.5, "bold", GRIS); doc.text(fr(n.date), M + 1, y + 3.5);
+        police(9.8, "normal", TXT);
+        ls.forEach(l => { if (place(4.3)) {} doc.text(l, M + 24, y + 3.5); y += 4.3; });
+        y += 1.5;
+        doc.setDrawColor(235, 239, 244); doc.setLineWidth(0.2); doc.line(M + 24, y, M + L, y); y += 2;
+      }
+      y += 2;
+    }
+  }
 
   /* --- notes non faites */
   if (o.points) {
@@ -1765,14 +1896,17 @@ function feuilleAffectation(cid, lot) {
     <div><label>E-mail (si différent)</label><input id="aMail" type="email" value="${esc(aff.email || "")}" autocapitalize="off"></div></div>
     <h2>Délai d'intervention</h2>
     <div class="grille3"><div><label>Début</label><input id="aDeb" type="date" value="${iso(aff.debut) || ""}"></div>
-    <div><label>Fin</label><input id="aFin" type="date" value="${iso(aff.fin) || ""}"></div>
-    <div><label>ou durée (semaines)</label><input id="aDur" type="number" min="0" step="0.5" value=""></div></div>
+    <div><label>Délai</label><div class="delai-n"><input id="aDur" type="number" min="0" step="0.5" value="${delaiDe(aff).n}"><select id="aUnit">${Object.entries(UNITE_DELAI).map(([v, l]) => `<option value="${v}" ${v === delaiDe(aff).u ? "selected" : ""}>${l[1]}</option>`).join("")}</select></div></div>
+    <div><label>Fin</label><input id="aFin" type="date" value="${iso(aff.fin) || ""}"></div></div>
     <label>Avancement : <b id="aAvT">${+aff.avancement || 0} %</b></label><input id="aAv" type="range" min="0" max="100" step="5" value="${+aff.avancement || 0}" style="padding:0">
     ${tousC.length ? "" : `<div class="info">Les entreprises de DossierAdmin apparaissent après une synchronisation avec le logiciel du PC.</div>`}
     <div class="btns"><button class="btn" id="ok">Enregistrer</button><button class="btn sec" id="ann">Annuler</button></div>`);
   $("#ann").onclick = fermerFeuille;
   $("#aAv").oninput = () => $("#aAvT").textContent = $("#aAv").value + " %";
-  $("#aDur").oninput = () => { const s = +$("#aDur").value; if (s > 0) { const d = $("#aDeb").value || aujourdhui(); $("#aDeb").value = d; $("#aFin").value = plusJours(d, Math.round(s * 7) - 1); } };
+  const finDepuisDelai = () => { const s = +$("#aDur").value; if (s > 0) { const d = $("#aDeb").value || aujourdhui(); $("#aDeb").value = d; $("#aFin").value = plusJours(d, joursDelai(s, $("#aUnit").value) - 1); } };
+  $("#aDur").oninput = finDepuisDelai; $("#aDeb").onchange = finDepuisDelai;
+  $("#aUnit").onchange = () => { $("#aDur").step = $("#aUnit").value === "sem" ? 0.5 : 1; finDepuisDelai(); };
+  $("#aFin").onchange = () => { const t = {debut: $("#aDeb").value, fin: $("#aFin").value, delai_unite: $("#aUnit").value}; delaiDepuisDates(t); if (t.delai) { $("#aDur").value = t.delai; $("#aUnit").value = t.delai_unite; } };
   $("#ok").onclick = () => {
     const ref = $("#aRef").value, email = $("#aMail").value.trim();
     let deb = $("#aDeb").value || null, fin = $("#aFin").value || null;
@@ -1780,8 +1914,11 @@ function feuilleAffectation(cid, lot) {
     if (deb && !fin) fin = plusJours(deb, 13);
     c.affectations = c.affectations || {};
     const a = Object.assign({}, c.affectations[lot] || {}, {ref, email, contact: $("#aCont").value.trim(), telephone: $("#aTel").value.trim(),
-      debut: deb, fin, avancement: +$("#aAv").value || 0});
-    if (Object.values(a).some(v => v)) c.affectations[lot] = a; else delete c.affectations[lot];
+      debut: deb, fin, avancement: +$("#aAv").value || 0, delai_unite: $("#aUnit").value});
+    delaiDepuisDates(a);
+    const saisi = +$("#aDur").value;
+    if (saisi > 0 && deb && fin === plusJours(deb, joursDelai(saisi, a.delai_unite) - 1)) a.delai = saisi;
+    if (Object.entries(a).some(([k, v]) => v && k !== "delai_unite")) c.affectations[lot] = a; else delete c.affectations[lot];
     enregistrer(c); fermerFeuille();
   };
 }

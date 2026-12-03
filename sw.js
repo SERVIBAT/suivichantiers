@@ -1,5 +1,5 @@
 // Service worker : l'application s'ouvre même sans réseau (sur le chantier).
-const VERSION = "sc-v3";
+const VERSION = "sc-v4";
 const FICHIERS = ["./", "index.html", "style.css", "app.js", "config.js", "msal-browser.min.js", "jspdf.umd.min.js",
   "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 

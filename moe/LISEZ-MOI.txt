@@ -1,0 +1,45 @@
+MAÎTRE D'ŒUVRE — SERVIBAT CARAÏBES (application PC + téléphone)
+================================================================
+
+Une application, dans le même style que SuiviChantiers, avec la même connexion
+Microsoft. Adresse : https://servibat.github.io/suivichantiers/moe/
+(et un lien « Maître d'œuvre » dans le menu de SuiviChantiers).
+
+ACCUEIL
+ - Choix de l'affaire en haut de chaque fenêtre : toutes les fenêtres suivent
+   l'affaire choisie ; on peut en changer depuis n'importe quelle fenêtre.
+ - Une case par mission : AVPS, AVP, PC, PRO-DCE, ACT, DET, avec leur état
+   (À faire / En cours / Terminé) et leur résumé.
+ - Fiche de l'affaire : NEUF (TVA 8,50 %) ou RÉNOVATION (TVA 2,10 %).
+
+AVPS : règles du logiciel DQE SERVIBAT (méthode rapide ou précise, options, lots).
+       Rénovation : lot Démolition ajouté selon les lots cochés
+       (gros œuvre 3 000 € x quantité, charpente/couverture 15 €/m², carrelage 15 €/m²,
+       dépose des menuiseries 50 € l'unité). Export Excel et PDF.
+AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
+       « Reprendre l'AVPS » : mêmes éléments, mêmes quantités, mêmes prix.
+       Cocher les articles, métré ligne par ligne (« Séjour : 2 x 3,50 x 2,50 »),
+       localisation, prix modifiables. Nouvel article : Claude propose le descriptif.
+       Rénovation : onglet Synthèse / diagnostic / rapport photo (Word).
+       Exports : DQE Excel (avec ou sans métré), DQE PDF, descriptif Word.
+PC   : PLU et PPRN (PDF) analysés par Claude : hauteur, reculs, emprise,
+       stationnement, aspect, prescriptions PPRN, tableau de vérification.
+       Dossier complet, numéro et date du permis validé (repris dans ACT).
+PRO-DCE : DQE repris de l'AVP puis finalisé, plans d'exécution classés par lot,
+       « Créer le dossier DCE » = un ZIP : DQE, CCTP (clauses communes + 1 par lot),
+       DPGF Excel par lot, plans ; copie rangée dans OneDrive.
+ACT  : informations des contrats, estimation par lot, entreprise et montant
+       retenus. (Consultations et contrats : DossierAdmin pour l'instant.)
+DET  : lien avec le chantier de SuiviChantiers (créé en un clic) ;
+       suivi financier : DossierAdmin pour l'instant.
+Base d'articles : prix et descriptifs valables pour toutes les affaires.
+
+SAUVEGARDE
+ - L'application télécharge un ZIP de ses données une fois par semaine
+   (dossier Téléchargements) et sur demande depuis l'accueil.
+ - Sauvegarde complète du PC : dossier « Sauvegarde hebdomadaire » dans
+   LOGICIELS CLAUDE (voir le .bat « Installer la sauvegarde hebdomadaire »).
+
+FICHIERS
+ - Données : OneDrive > Documents > MaitreOeuvre > maitre_oeuvre.json
+ - Un dossier par affaire : PLU, PPRN, PC, photos, plans, DCE.
