@@ -38,6 +38,14 @@ function lignesDQE(a, phase) {
   }
   return out;
 }
+// numéros dans l'ordre : par lot, les articles cochés numérotés 1, 2, 3… (05.1, 05.2…) dans l'ordre de la base
+const renumActive = (a, phase) => etatDQE(a, phase).renum !== false;
+function numerosDQE(a, phase) {
+  const out = {}, n = {};
+  for (const x of lignesDQE(a, phase)) { const l = x.art.lot; n[l] = (n[l] || 0) + 1; out[x.art.code] = `${l}.${n[l]}`; }
+  return out;
+}
+const numeroAff = (a, phase, code, nums) => renumActive(a, phase) && nums[code] ? nums[code] : code;
 // lots dans l'ordre (les clés "10", "11"… passeraient sinon avant "01")
 const entreesLots = tot => Object.entries(tot.lots).sort((x, y) => cmpCode(x[0], y[0]));
 function totauxDQE(a, phase) {
@@ -77,7 +85,9 @@ function repriseAVPS(a) {
 }
 
 /* ---------------- la fenêtre */
-const etatVue = {avp: {onglet: "articles", filtre: "tous", cherche: "", ouverts: new Set()}, pro: {onglet: "articles", filtre: "coches", cherche: "", ouverts: new Set()}};
+const etatVue = {avp: {onglet: "articles", filtre: "tous", tri: "num", cherche: "", ouverts: new Set()}, pro: {onglet: "articles", filtre: "coches", tri: "num", cherche: "", ouverts: new Set()}};
+const FILTRES_DQE = [["tous", "Tous"], ["coches", "Cochés"], ["metre", "Avec métré"], ["sansmetre", "Sans métré"], ["sansqte", "Quantité à saisir"]];
+const TRIS_DQE = [["num", "N° (ordre des numéros)"], ["nom", "Désignation (A → Z)"], ["montant", "Montant (le plus cher d'abord)"], ["loc", "Localisation"]];
 function vueDQE(phase) {
   const T = phase === "avp" ? "AVP — Avant-projet" : "PRO-DCE — Projet et consultation";
   const a = exigerAffaire(phase, T);
@@ -124,31 +134,47 @@ async function exporterAvecAttente(f, nom) {
 }
 function dqeArticles(a, phase, d, V) {
   const arts = articles(a, phase), q = sansAccent(V.cherche.toLowerCase()), lignes = lignesDQE(a, phase);
-  const parCode = Object.fromEntries(lignes.map(x => [x.art.code, x]));
-  let h = `<div class="barre-outils"><input id="cherche" placeholder="Rechercher un article…" value="${esc(V.cherche)}">
-    <div class="seg"><button data-f="tous" class="${V.filtre === "tous" ? "on" : ""}">Tous</button><button data-f="coches" class="${V.filtre === "coches" ? "on" : ""}">Cochés</button></div>
+  const parCode = Object.fromEntries(lignes.map(x => [x.art.code, x])), nums = numerosDQE(a, phase), renum = renumActive(a, phase);
+  if (!FILTRES_DQE.some(f => f[0] === V.filtre)) V.filtre = "tous";
+  const garde = x => { const s = d.sel[x.code] || {}, l = parCode[x.code];
+    if (V.filtre === "tous") return true; if (!s.on) return false;
+    if (V.filtre === "metre") return !!(l && l.metre);
+    if (V.filtre === "sansmetre") return !(l && l.metre);
+    if (V.filtre === "sansqte") return !(l && l.q);
+    return true; };
+  const trier = l => V.tri === "nom" ? [...l].sort((x, y) => x.titre.localeCompare(y.titre, "fr"))
+    : V.tri === "montant" ? [...l].sort((x, y) => ((parCode[y.code] || {}).montant || 0) - ((parCode[x.code] || {}).montant || 0) || cmpCode(x.code, y.code))
+    : V.tri === "loc" ? [...l].sort((x, y) => ((d.sel[x.code] || {}).loc || "~").localeCompare((d.sel[y.code] || {}).loc || "~", "fr") || cmpCode(x.code, y.code))
+    : [...l].sort((x, y) => cmpCode(x.code, y.code));
+  let h = `<div class="barre-outils"><input id="cherche" placeholder="Rechercher un article, un numéro…" value="${esc(V.cherche)}">
+    <div class="seg">${FILTRES_DQE.map(([k, t]) => `<button data-f="${k}" class="${V.filtre === k ? "on" : ""}">${t}</button>`).join("")}</div>
+    <select id="triDQE" title="Ordre des articles dans chaque lot" style="width:auto">${TRIS_DQE.map(([k, t]) => `<option value="${k}" ${V.tri === k ? "selected" : ""}>Trier : ${t}</option>`).join("")}</select>
+    <label class="case" style="border:0;padding:0;margin:0;display:inline-flex;gap:6px;align-items:center;width:auto" title="Les articles cochés sont renumérotés 1, 2, 3… dans chaque lot (affichage et exports)"><input type="checkbox" id="renum" style="width:auto" ${renum ? "checked" : ""}> Numéros dans l'ordre</label>
     <button class="btn sec petit" id="tousOuv">Tout ouvrir</button><button class="btn sec petit" id="nvArt">${ico("plus")} Nouvel article</button></div>`;
+  if (V.filtre !== "tous") { const nb_ = arts.filter(x => x.type === "ligne" && garde(x)).length; h += `<div class="sous" style="margin:-4px 0 8px">${nb_} article(s) : ${esc(FILTRES_DQE.find(f => f[0] === V.filtre)[1].toLowerCase())}${V.filtre === "sansqte" && nb_ ? " — cochés mais sans quantité ni métré" : ""}</div>`; }
   for (const [lot, nom] of lotsBase()) {
     const duLot = arts.filter(x => x.lot === lot);
     const coches = duLot.filter(x => x.type === "ligne" && (d.sel[x.code] || {}).on);
     const montant = coches.reduce((t, x) => t + ((parCode[x.code] || {}).montant || 0), 0);
-    let vis = duLot.filter(x => x.type === "ligne" && (V.filtre === "tous" || (d.sel[x.code] || {}).on));
-    if (q) vis = vis.filter(x => sansAccent((x.titre + " " + x.code).toLowerCase()).includes(q));
-    if (!vis.length && (q || V.filtre === "coches")) continue;
-    const ouvert = V.ouverts.has(lot) || !!q;
+    let vis = duLot.filter(x => x.type === "ligne" && garde(x));
+    if (q) vis = vis.filter(x => sansAccent((x.titre + " " + x.code + " " + (nums[x.code] || "") + " " + ((d.sel[x.code] || {}).loc || "")).toLowerCase()).includes(q));
+    if (!vis.length && (q || V.filtre !== "tous")) continue;
+    vis = trier(vis);
+    const ouvert = V.ouverts.has(lot) || !!q || V.filtre !== "tous" && V.filtre !== "coches";
     h += `<details class="lot-dqe" data-lotd="${lot}" ${ouvert ? "open" : ""}><summary><b>${lot}</b> ${esc(nom)}<span class="a-droite">${coches.length ? `<span class="pastille p-bleu">${coches.length}</span> ${euros(montant, 2)}` : ""}</span></summary>`;
     if (ouvert) {
-      // titres intermédiaires affichés au-dessus de leurs articles
+      // titres intermédiaires affichés au-dessus de leurs articles (tri par numéro seulement)
       let dernier = "";
       for (const x of vis) {
-        const titre = duLot.filter(t => t.type === "titre" && x.code.startsWith(t.code + ".") && t.code !== lot).map(t => t.titre).join(" › ");
+        const titre = V.tri !== "num" ? "" : duLot.filter(t => t.type === "titre" && x.code.startsWith(t.code + ".") && t.code !== lot).map(t => t.titre).join(" › ");
         if (titre !== dernier && titre) h += `<div class="art-titre">${esc(titre)}</div>`;
         dernier = titre;
         const s = d.sel[x.code] || {}, l = parCode[x.code], on = !!s.on;
-        const qa = qteArticle(s);
+        const qa = qteArticle(s), numero = on && renum && nums[x.code] ? nums[x.code] : "";
         h += `<div class="art ${on ? "on" : ""}"><input type="checkbox" data-on="${x.code}" ${on ? "checked" : ""}>
-          <div class="art-c"><div><span class="code">${x.code}</span> ${esc(x.titre)}${x.perso ? ` <span class="pastille p-jaune">ajouté</span>` : ""}${x.extra ? ` <span class="pastille p-orange">AVPS</span>` : ""}${s.origine === "AVPS" ? ` <span class="sous">· repris de l'AVPS</span>` : ""}</div>
-          ${on && s.loc ? `<div class="sous">Localisation : ${esc(s.loc)}</div>` : ""}</div>
+          <div class="art-c"><div>${numero ? `<span class="code num-dqe" title="N° dans le DQE (base : ${x.code})">${numero}</span> <span class="sous">${x.code}</span>` : `<span class="code">${x.code}</span>`} ${esc(x.titre)}${x.perso ? ` <span class="pastille p-jaune">ajouté</span>` : ""}${x.extra ? ` <span class="pastille p-orange">AVPS</span>` : ""}${s.origine === "AVPS" ? ` <span class="sous">· repris de l'AVPS</span>` : ""}</div>
+          ${on && s.loc ? `<div class="sous">Localisation : ${esc(s.loc)}</div>` : ""}
+          ${on && qa.metre && (V.filtre === "metre" || V.tri === "loc") ? `<div class="sous metre-apercu">${qa.lignes.map((m, i) => esc(String(s.metre || "").split("\n").filter(t => t.trim())[i] || "") + (m.erreur ? " ⚠" : ` = ${nbFr(m.valeur)}`)).join("<br>")}</div>` : ""}</div>
           <span class="u">${esc(x.unite)}</span>
           ${on ? `<span class="q">${qa.metre ? `<button class="btn sec petit" data-metre="${x.code}" title="Métré">${nbFr(qa.q)}</button>` : `<input class="mini" data-q="${x.code}" value="${esc(s.qte ?? "")}" placeholder="qté">`}</span>
           <input class="mini pu" data-pu="${x.code}" value="${esc(s.pu ?? x.pu)}" title="Prix unitaire HT"><span class="mt">${l ? euros(l.montant, 2) : ""}</span>
@@ -159,6 +185,7 @@ function dqeArticles(a, phase, d, V) {
     }
     h += `</details>`;
   }
+  if (V.filtre !== "tous" && !arts.some(x => x.type === "ligne" && garde(x))) h += `<div class="carte pad"><div class="vide">Aucun article pour ce filtre.</div></div>`;
   return h;
 }
 function brancherArticles(a, phase, d, V) {
@@ -166,6 +193,8 @@ function brancherArticles(a, phase, d, V) {
   const redessiner = () => { const y = scrollY; vueDQE(phase); scrollTo(0, y); };
   lier("#cherche", () => { V.cherche = $("#cherche").value; clearTimeout(V.t); V.t = setTimeout(() => { redessiner(); const c = $("#cherche"); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }, 350); }, "oninput");
   tous("[data-f]", b => b.onclick = () => { V.filtre = b.dataset.f; redessiner(); });
+  lier("#triDQE", () => { V.tri = $("#triDQE").value; redessiner(); }, "onchange");
+  lier("#renum", () => { d.renum = $("#renum").checked; sauver(); toast(d.renum ? "Numéros dans l'ordre (affichage et exports)" : "Numéros de la base conservés"); redessiner(); }, "onchange");
   lier("#tousOuv", () => { const tout = lotsBase().every(([l]) => V.ouverts.has(l)); lotsBase().forEach(([l]) => tout ? V.ouverts.delete(l) : V.ouverts.add(l)); redessiner(); });
   tous("details[data-lotd]", e => e.ontoggle = () => { const l = e.dataset.lotd; if (e.open === V.ouverts.has(l)) return; e.open ? V.ouverts.add(l) : V.ouverts.delete(l); redessiner(); });
   tous("[data-on]", e => e.onchange = () => { const c = e.dataset.on; d.sel[c] = Object.assign(d.sel[c] || {qte: "", metre: "", loc: ""}, {on: e.checked}); sauver(); redessiner(); });
@@ -177,7 +206,7 @@ function brancherArticles(a, phase, d, V) {
 }
 function feuilleMetre(a, phase, code) {
   const d = etatDQE(a, phase), art = articles(a, phase).find(x => x.code === code), s = d.sel[code];
-  ouvrirFeuille(`<h3>${esc(code)} — ${esc(art.titre)}</h3><div class="sous">Unité : ${esc(art.unite)} · ${phase.toUpperCase()}</div>
+  ouvrirFeuille(`<h3>${esc(numeroAff(a, phase, code, numerosDQE(a, phase)))} — ${esc(art.titre)}</h3><div class="sous">Unité : ${esc(art.unite)} · ${phase.toUpperCase()}${numeroAff(a, phase, code, numerosDQE(a, phase)) !== code ? " · article " + esc(code) + " de la base" : ""}</div>
     <label>Métré — une ligne par calcul, ex. « Séjour : 2 x 3,50 x 2,50 »</label>
     <div class="metre"><textarea id="mT" spellcheck="false" placeholder="Chambre 1 : 3,20 x 3,10&#10;Chambre 2 : 3,00 x 3,40">${esc(s.metre || "")}</textarea><div id="mR" class="metre-r"></div></div>
     <div class="grille2"><div><label>Quantité directe (si pas de métré)</label><input id="mQ" inputmode="decimal" value="${esc(s.qte ?? "")}"></div>
@@ -315,7 +344,8 @@ function brancherPlansPRO(a) {
   for (const l of Object.keys(pl)) tous(`[data-supplan-${l}]`, e => e.onclick = () => { if (confirm("Retirer ce plan de la liste ? (il reste dans OneDrive)")) { pl[l].splice(+e.getAttribute(`data-supplan-${l}`), 1); enregistrer(a); vueDQE("pro"); } });
 }
 function vueExportDCE(a, tot) {
-  const pl = a.pro.plans || {};
+  const pl = a.pro.plans || {}, est = estimationsParLot(a), cs = consultationsDe(a), ch = chantiersSC().find(c => c.id === a.chantier_id);
+  const csDA = cs.filter(c => c.import_le), lotsAtt = csDA.reduce((n, c) => n + c.lots.filter(l => retenuesLot(l).length).length, 0), lotsTot = csDA.reduce((n, c) => n + c.lots.length, 0);
   return `<div class="carte pad"><h3 style="margin-top:0">Dossier de consultation des entreprises</h3>
     <p>Un seul dossier ZIP contenant :</p>
     <ul class="liste-dce"><li><b>DQE</b> complet en Excel (${Object.keys(tot.lots).length} lots, ${euros(tot.ht, 2)} HT)</li>
@@ -323,14 +353,43 @@ function vueExportDCE(a, tot) {
     <li><b>DPGF</b> en Excel pour chaque lot (quantités, prix à remplir par l'entreprise)</li>
     <li><b>Plans</b> : généraux + plans d'exécution de chaque lot (${Object.values(pl).reduce((n, x) => n + x.length, 0)} fichier(s))</li></ul>
     <label class="case" style="border:0;padding-left:0"><input type="checkbox" id="dOne" checked> Ranger aussi le dossier dans OneDrive (${esc(dossierAffaire(a))}/PRO-DCE)</label>
-    <div class="btns"><button class="btn orange" id="goDCE">${ico("zip")} Créer le dossier DCE</button></div>
-    ${a.pro.export_le ? `<div class="sous">Dernier dossier créé le ${fr(a.pro.export_le)}.</div>` : ""}<div id="dceEtat" class="sous"></div></div>`;
+    <label class="case" style="border:0;padding-left:0"><input type="checkbox" id="dDA" checked> <span><b>Fin du DCE : envoyer en consultation dans DossierAdmin</b> et créer la fiche chantier dans SuiviChantiers</span></label>
+    <div class="btns"><button class="btn orange" id="goDCE">${ico("zip")} Créer le dossier DCE</button><button class="btn sec" id="goDA">${ico("act")} Envoyer seulement à DossierAdmin</button></div>
+    ${a.pro.export_le ? `<div class="sous">Dernier dossier créé le ${fr(a.pro.export_le)}.</div>` : ""}<div id="dceEtat" class="sous"></div></div>
+    <div class="carte pad"><h3 style="margin-top:0">Consultation dans DossierAdmin</h3>
+    <div class="sous">CCTP, DPGF et plans sont rangés dans <b>${esc(dossierDA())}/Consultations/${esc(nomFichierDA(a.nom))}</b> (le DQE chiffré n'est pas envoyé aux entreprises). Les lots arrivent avec leur estimation HT (${Object.keys(est).length} lots, ${euros(somme(Object.values(est)), 2)} HT).
+    DossierAdmin crée la consultation dans la minute s'il est ouvert, sinon à sa prochaine ouverture. Quand vous retenez les entreprises dans DossierAdmin, elles reviennent automatiquement ici (ACT).</div>
+    <table class="tableau infos" style="margin-top:10px">
+    <tr><td>Envoi à DossierAdmin</td><td>${a.pro.consultation_le ? "le " + fr(a.pro.consultation_le) : "pas encore envoyé"}</td></tr>
+    <tr><td>Consultation reçue en retour</td><td>${csDA.length ? `${csDA.map(c => esc(c.nom)).join(", ")} · ${lotsAtt}/${lotsTot} lot(s) attribué(s) <a href="#/act">voir dans ACT</a>` : "pas encore (DossierAdmin doit être ouvert sur le PC)"}</td></tr>
+    <tr><td>Fiche chantier</td><td>${ch ? `<a href="${racineSC()}#/c/${ch.id}/">${esc(ch.nom)}</a>` : a.chantier_id ? "créée (synchronisation en attente)" : "créée à l'envoi"}</td></tr></table>
+    <div class="btns"><button class="btn sec petit" id="relireDA">Relire DossierAdmin maintenant</button></div></div>`;
 }
 function brancherExportDCE(a) {
-  $("#goDCE").onclick = async () => {
-    $("#goDCE").disabled = true;
-    try { await exporterDCE(a, $("#dOne").checked, t => $("#dceEtat").textContent = t); a.pro.export_le = aujourdhui(); enregistrer(a); toast("Dossier DCE créé"); }
-    catch (e) { console.error(e); toast("DCE : " + e.message, 8000); $("#dceEtat").textContent = e.message; }
-    finally { $("#goDCE").disabled = false; }
+  const etat = t => { const e = $("#dceEtat"); if (e) e.textContent = t; };
+  const bouts = on => ["#goDCE", "#goDA"].forEach(k => { const b = $(k); if (b) b.disabled = !on; });
+  const versDA = async pieces => {
+    const r = await envoyerConsultationDA(a, etat, pieces);
+    toast(`Consultation envoyée à DossierAdmin : ${r.pieces} pièces, ${r.lots} lots${r.chantier ? " · fiche chantier créée" : ""}`, 7000);
+    if (r.avert) toast("Fiche chantier non créée : " + r.avert, 7000);
   };
+  $("#goDCE").onclick = async () => {
+    bouts(false); edition = true;
+    try {
+      const pieces = await piecesDCE(a, etat);
+      await exporterDCE(a, $("#dOne").checked, etat, pieces); a.pro.export_le = aujourdhui(); enregistrer(a); toast("Dossier DCE créé");
+      if ($("#dDA").checked) await versDA(pieces);
+      edition = false; vueDQE("pro");
+    }
+    catch (e) { console.error(e); toast("DCE : " + e.message, 8000); etat(e.message); edition = false; }
+    finally { bouts(true); }
+  };
+  $("#goDA").onclick = async () => {
+    if (a.pro.consultation_le && !confirm(`La consultation a déjà été envoyée le ${fr(a.pro.consultation_le)}.\nRenvoyer les pièces ? (DossierAdmin met à jour la même consultation, sans toucher aux entreprises ni aux offres)`)) return;
+    bouts(false); edition = true;
+    try { await versDA(); edition = false; vueDQE("pro"); }
+    catch (e) { console.error(e); toast("Envoi : " + e.message, 8000); etat(e.message); edition = false; }
+    finally { bouts(true); }
+  };
+  lier("#relireDA", async () => { const n = await repriseAutoDA(true); if (n !== null) vueDQE("pro"); });
 }

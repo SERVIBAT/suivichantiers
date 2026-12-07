@@ -384,3 +384,12 @@ details.lot-dqe[open] summary{border-bottom:1px solid var(--ligne)}
   .art .q{width:90px}.art input.pu,.art .pu{width:90px}.art .mt{flex:1}
   .metre{grid-template-columns:1fr 90px}
 }
+.tableau td.num{white-space:nowrap}
+
+/* affaires : dossiers / chantiers / archives */
+.actions-aff{display:inline-flex;gap:6px;align-items:center}
+.actions-aff select.mini{padding:4px 6px;font-size:12.5px}
+.filtre-affaire .pastille+.pastille{margin-left:4px}
+@media (max-width:700px){.ligne[data-aff]{flex-wrap:wrap}.ligne[data-aff] .m-pastilles{display:none}}
+.num-dqe{background:var(--bleu);color:#fff;border-radius:4px;padding:1px 5px}
+.metre-apercu{font-family:Consolas,monospace;font-size:12px;margin-top:3px}

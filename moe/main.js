@@ -14,4 +14,6 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) prog
   rendre(); afficherSynchro();
   if (compte) await synchroniser();
   sauvegardeHebdo();
+  // entreprises retenues dans DossierAdmin : relecture régulière tant que l'application est ouverte
+  setInterval(() => { if (!document.hidden) repriseAutoDA(); }, 120e3);
 })();

@@ -71,6 +71,8 @@ const ICO = {
   excel: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8l6 8M15 8l-6 8"/>', word: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M7 8l2 8 3-6 3 6 2-8"/>',
   zip: '<path d="M6 3h12v18H6z"/><path d="M12 3v2M12 7v2M12 11v2M11 15h2v3h-2z"/>', ia: '<path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', fichier: '<path d="M6 3h9l4 4v14H6z"/>',
+  entreprises: '<path d="M3 21V8l6-4v17M9 21h12V10l-6-3"/><path d="M13 12h4M13 16h4M5 11h2M5 15h2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   lien: '<path d="M10 14l4-4M8 12l-2 2a3 3 0 004 4l2-2M16 12l2-2a3 3 0 00-4-4l-2 2"/>', sauve: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>'
 };
 const ico = (n, c = "") => `<svg class="ico ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICO[n] || ""}</svg>`;
@@ -79,14 +81,14 @@ const ico = (n, c = "") => `<svg class="ico ${c}" viewBox="0 0 24 24" aria-hidde
 const MISSIONS = [
   ["avps", "AVPS", "Avant-projet sommaire", "DQE neuf ou rénovation"],
   ["avp", "AVP", "Avant-projet", "DQE détaillé, métré, descriptif"],
-  ["pc", "PC", "Permis de construire", "PLU, PPRN, dossier, arrêté"],
+  ["pc", "PC / DP", "Permis de construire ou déclaration préalable", "PLU, PPRN, dossier, arrêté"],
   ["pro", "PRO-DCE", "Projet et consultation", "DQE, CCTP, DPGF, plans"],
   ["act", "ACT", "Contrats de travaux", "Consultations et contrats"],
   ["det", "DET", "Direction de l'exécution", "Suivi financier et chantier"]];
 const STATUTS_M = {"": ["À faire", "p-gris"], cours: ["En cours", "p-bleu"], fait: ["Terminé", "p-vert"]};
 
 /* ======================================================================= données locales + OneDrive */
-const COLL = ["affaires", "articles", "surcharges"];
+const COLL = ["affaires", "articles", "surcharges", "entreprises", "pieces", "consultations", "operations", "suivis", "parametres"];
 const CLE = {data: "moe_donnees", sale: "moe_a_envoyer", synchro: "moe_derniere_synchro", reglages: "moe_reglages", affaire: "moe_affaire", sc: "sc_reglages"};
 let data = vide(), versionLocale = 0;
 function vide() { const d = {version: 1, supprimes: {}}; for (const c of COLL) d[c] = []; return d; }
@@ -129,7 +131,7 @@ function reglagesSC() {
 }
 function reglages() {
   let r = {}; try { r = JSON.parse(localStorage.getItem(CLE.reglages)) || {}; } catch (e) {}
-  return Object.assign({dossier: "Documents/MaitreOeuvre", derniere_sauvegarde: ""}, r);
+  return Object.assign({dossier: "Documents/MaitreOeuvre", dossierDA: "Documents/DossierAdmin", derniere_sauvegarde: ""}, r);
 }
 const ecrireReglages = r => localStorage.setItem(CLE.reglages, JSON.stringify(r));
 
@@ -198,6 +200,7 @@ async function synchroniser(manuel) {
     ecrireLocal(); localStorage.setItem(CLE.synchro, horodatage()); derniereErreur = "";
     if (manuel) toast("Synchronisé avec OneDrive ✔");
     rafraichir();
+    setTimeout(() => repriseAutoDA(), 800);
   } catch (e) {
     console.error(e); derniereErreur = e.message === "non connecté" ? "" : e.message;
     if (manuel && derniereErreur) toast(derniereErreur, 6000);
@@ -295,6 +298,21 @@ function nouvelleAffaire() {
     avps: null, avp: null, pc: null, pro: null, act: null};
 }
 const statutMission = (a, m) => STATUTS_M[(a.statuts || {})[m] || ""];
+// PC ou DP (déclaration préalable)
+const LIB_AUTO = {PC: "Permis de construire", DP: "Déclaration préalable"};
+const autorisation = a => ((a && a.pc) || {}).autorisation === "DP" ? "DP" : "PC";
+// classement : « dossier » tant que l'affaire ne dépasse pas l'AVP, « chantier » dès que la mission PC / DP démarre
+const CLASSES_A = {chantier: ["Chantier", "p-vert"], dossier: ["Dossier", "p-bleu"], archive: ["Archivé", "p-gris"]};
+function classeAuto(a) {
+  const st = a.statuts || {}, pc = a.pc || {}, v = pc.valide || {};
+  if (["pc", "pro", "act", "det"].some(m => st[m])) return "chantier";
+  if ((pc.plu || []).length || (pc.pprn || []).length || (pc.dossier || []).length || pc.analyse || v.numero || (v.fichiers || []).length) return "chantier";
+  if (a.pro && Object.values(a.pro.sel || {}).some(s => s.on)) return "chantier";
+  if (a.chantier_id) return "chantier";
+  if (typeof consultationsDe === "function" && (consultationsDe(a).length || operationsDe(a).length)) return "chantier";
+  return "dossier";
+}
+const classeAffaire = a => CLASSES_A[a.classement] ? a.classement : classeAuto(a);
 
 /* ======================================================================= interface */
 let route = [], edition = false, dernierHash = "";
@@ -322,9 +340,11 @@ function rafraichir() {
 function selecteurAffaire(page) {
   const a = affaireCourante();
   const liste = [...data.affaires].sort((x, y) => (x.nom || "").localeCompare(y.nom || ""));
+  const opt = x => `<option value="${x.id}" ${a && a.id === x.id ? "selected" : ""}>${esc(x.nom || "(sans nom)")}${x.commune ? " — " + esc(x.commune) : ""}</option>`;
+  const groupe = (k, titre) => { const l = liste.filter(x => classeAffaire(x) === k && (k !== "archive" || (a && a.id === x.id))); return l.length ? `<optgroup label="${titre}">${l.map(opt).join("")}</optgroup>` : ""; };
   return `<div class="filtre-affaire"><label for="selAff">Affaire</label>
-    <select id="selAff"><option value="">— choisir une affaire —</option>${liste.map(x => `<option value="${x.id}" ${a && a.id === x.id ? "selected" : ""}>${esc(x.nom || "(sans nom)")}${x.commune ? " — " + esc(x.commune) : ""}</option>`).join("")}</select>
-    ${a ? `<span class="pastille ${estReno(a) ? "p-orange" : "p-bleu"}">${estReno(a) ? "Rénovation · TVA 2,10 %" : "Neuf · TVA 8,50 %"}</span>` : ""}</div>`;
+    <select id="selAff"><option value="">— choisir une affaire —</option>${groupe("chantier", "Chantiers")}${groupe("dossier", "Dossiers")}${groupe("archive", "Archives")}</select>
+    ${a ? `<span class="pastille ${CLASSES_A[classeAffaire(a)][1]}">${CLASSES_A[classeAffaire(a)][0]}</span><span class="pastille ${estReno(a) ? "p-orange" : "p-bleu"}">${estReno(a) ? "Rénovation · TVA 2,10 %" : "Neuf · TVA 8,50 %"}</span>` : ""}</div>`;
 }
 function brancherSelecteur(page) {
   lier("#selAff", () => { choisirAffaire($("#selAff").value); allerA("#/" + (page || "")); }, "onchange");
@@ -335,7 +355,8 @@ function rendreMenu() {
     <a href="#/affaires" class="${p === "affaires" ? "actif" : ""}">${ico("affaires")} Affaires</a>`;
   $("#navMissions").innerHTML = `<div class="menu-titre">Missions</div>${a ? `<div class="menu-chantier"><b>${esc(a.nom)}</b><span>${estReno(a) ? "Rénovation" : "Neuf"}${a.commune ? " · " + esc(a.commune) : ""}</span></div>` : ""}
     <nav>${MISSIONS.map(([k, t, l]) => `<a href="#/${k}" class="${p === k ? "actif" : ""}">${ico(k)} <span><b>${t}</b> <small>${esc(l)}</small></span></a>`).join("")}</nav>
-    <div class="menu-titre">Outils</div><nav><a href="#/base" class="${p === "base" ? "actif" : ""}">${ico("base")} Base d'articles</a>
+    <div class="menu-titre">Outils</div><nav><a href="#/entreprises" class="${p === "entreprises" || p === "entreprise" ? "actif" : ""}">${ico("entreprises")} Entreprises${nbAlertesEnt() ? ` <span class="pastille p-rouge" style="margin-left:auto">${nbAlertesEnt()}</span>` : ""}</a>
+    <a href="#/base" class="${p === "base" ? "actif" : ""}">${ico("base")} Base d'articles</a>
     <a href="${racineSC()}" >${ico("det")} SuiviChantiers</a></nav>`;
 }
 function rendre() {
@@ -344,8 +365,9 @@ function rendre() {
   edition = false;
   rendreMenu();
   const [p, q] = route;
-  const vues = {affaires: vueAffaires, reglages: vueReglages, base: vueBase, avps: vueAVPS, avp: () => vueDQE("avp"), pro: () => vueDQE("pro"), pc: vuePC, act: vueACT, det: vueDET};
+  const vues = {entreprises: vueEntreprises, affaires: vueAffaires, reglages: vueReglages, base: vueBase, avps: vueAVPS, avp: () => vueDQE("avp"), pro: () => vueDQE("pro"), pc: vuePC, act: vueACT, det: vueDET};
   if (p === "affaire") return vueFicheAffaire(q);
+  if (p === "entreprise") return vueFicheEntreprise(q);
   (vues[p] || vueAccueil)();
 }
 // garde commune des fenêtres de mission : affaire choisie obligatoire
@@ -363,9 +385,14 @@ function resumeMission(a, m) {
   try {
     if (m === "avps" && a.avps) { const r = AVPS.calculer(JSON.parse(JSON.stringify(a.avps)), estReno(a), prixPersoAVPS()); return r.totaux.ht ? `${euros(r.totaux.ht)} HT` : ""; }
     if ((m === "avp" || m === "pro") && a[m]) { const t = totauxDQE(a, m); return t.ht ? `${euros(t.ht)} HT · ${t.nbArticles} articles` : ""; }
-    if (m === "pc" && a.pc) return a.pc.valide && a.pc.valide.numero ? `PC n° ${a.pc.valide.numero}${a.pc.valide.date ? " du " + fr(a.pc.valide.date) : ""}` : (a.pc.analyse ? "Analyse PLU / PPRN faite" : "");
+    if (m === "pc" && a.pc) return a.pc.valide && a.pc.valide.numero ? `${autorisation(a)} n° ${a.pc.valide.numero}${a.pc.valide.date ? " du " + fr(a.pc.valide.date) : ""}` : (a.pc.analyse ? "Analyse PLU / PPRN faite" : a.pc.autorisation === "DP" ? "Déclaration préalable" : "");
     if (m === "pro" && a.pro && a.pro.export_le) return "DCE exporté le " + fr(a.pro.export_le);
-    if (m === "det" && a.chantier_id) { const c = chantiersSC().find(c => c.id === a.chantier_id); return c ? "Chantier : " + c.nom : ""; }
+    if (m === "act") { const ms = operationsDe(a).flatMap(o => o.marches), sg = ms.filter(x => x.etat === "signe").length;
+      if (ms.length) return `${ms.length} marché${ms.length > 1 ? "s" : ""} · ${sg} signé${sg > 1 ? "s" : ""}${somme(ms.map(x => x.ht)) ? " · " + euros(somme(ms.map(x => x.ht))) + " HT" : ""}`;
+      if (consultationsDe(a).length) return "Consultation en cours"; }
+    if (m === "det") { const s = suivisDe(a)[0], c = chantiersSC().find(c => c.id === a.chantier_id);
+      if (s && s.lignes.length) { const g = totauxSF(s).general; return `Situations ${euros(g.total)} / ${euros(g.marche)} TTC${g.avancement !== null ? " (" + Math.round(g.avancement * 100) + " %)" : ""}`; }
+      return c ? "Chantier : " + c.nom : ""; }
   } catch (e) { console.warn(e); }
   return "";
 }
@@ -389,13 +416,45 @@ function vueAccueil() {
 }
 
 /* ---------------- liste et fiche des affaires */
+let ongletAff = "chantier", chercheAff = "";
+function classerAffaire(a, k) {
+  if (k === "auto") delete a.classement; else a.classement = k;
+  enregistrer(a);
+  if (k === "archive" && affaireCourante() === a) choisirAffaire("");
+}
+function supprimerAffaire(a) {
+  const nc = consultationsDe(a).length, no = operationsDe(a).length, ns = suivisDe(a).length;
+  const lie = nc + no + ns ? `\n\nSes ${[nc ? nc + " consultation(s)" : "", no ? no + " opération(s) de contrats" : "", ns ? ns + " suivi(s) financier(s)" : ""].filter(Boolean).join(", ")} restent dans DossierAdmin.` : "";
+  if (!confirm(`Supprimer définitivement l'affaire « ${a.nom} » ?\nLes fichiers restent dans OneDrive.${lie}\n\nPour la garder sans l'avoir sous les yeux, utilisez plutôt « Archiver ».`)) return false;
+  const courante = localStorage.getItem(CLE.affaire) === a.id; supprimer("affaires", a.id); if (courante) choisirAffaire("");
+  return true;
+}
 function vueAffaires() {
   entete("Affaires", `<a href="#/">Accueil</a> › Affaires`, `<a class="btn" href="#/affaire/nouvelle">${ico("plus")}<span class="txt-l">Nouvelle affaire</span></a>`);
-  const liste = [...data.affaires].sort((x, y) => (y.modifie_le || "").localeCompare(x.modifie_le || ""));
-  vue(`<div class="carte">${liste.map(a => `<div class="ligne" data-aff="${a.id}"><div class="corps"><div class="titre">${esc(a.nom)}</div>
+  const n = k => data.affaires.filter(a => classeAffaire(a) === k).length;
+  const q = sansAccent(chercheAff.toLowerCase());
+  let liste = data.affaires.filter(a => ongletAff === "toutes" ? classeAffaire(a) !== "archive" : classeAffaire(a) === ongletAff);
+  if (q) liste = data.affaires.filter(a => sansAccent([a.nom, a.client.nom, a.commune].join(" ").toLowerCase()).includes(q));
+  liste.sort((x, y) => (y.modifie_le || "").localeCompare(x.modifie_le || ""));
+  const choixClasse = a => `<select class="mini" data-classe="${a.id}" title="Classer l'affaire" style="width:auto">
+    <option value="auto" ${!a.classement ? "selected" : ""}>Auto (${CLASSES_A[classeAuto(a)][0].toLowerCase()})</option>
+    ${Object.entries(CLASSES_A).map(([k, [t]]) => `<option value="${k}" ${a.classement === k ? "selected" : ""}>${k === "archive" ? "Archives" : t}</option>`).join("")}</select>`;
+  vue(`<div class="info">Une affaire reste un <b>dossier</b> tant qu'elle ne dépasse pas l'AVP ; elle devient un <b>chantier</b> dès que la mission PC / DP démarre. Vous pouvez aussi la classer vous-même, l'archiver ou la supprimer.</div>
+    <div class="barre-outils"><div class="seg">${[["chantier", "Chantiers"], ["dossier", "Dossiers"], ["archive", "Archives"], ["toutes", "Toutes"]].map(([k, t]) =>
+      `<button data-ongaff="${k}" class="${ongletAff === k && !q ? "on" : ""}">${t}${k !== "toutes" ? ` (${n(k)})` : ""}</button>`).join("")}</div>
+      <input id="chAff" placeholder="Rechercher une affaire…" value="${esc(chercheAff)}"></div>
+    <div class="carte">${liste.map(a => `<div class="ligne" data-aff="${a.id}"><div class="corps"><div class="titre">${esc(a.nom)}</div>
     <div class="sous">${esc([a.client.nom, a.commune].filter(Boolean).join(" · "))}</div></div>
-    <div class="m-pastilles">${MISSIONS.map(([k, t]) => `<span class="pastille ${statutMission(a, k)[1]}" title="${t} : ${statutMission(a, k)[0]}">${t}</span>`).join("")}</div>
-    <span class="pastille ${estReno(a) ? "p-orange" : "p-bleu"}">${estReno(a) ? "Rénovation" : "Neuf"}</span></div>`).join("") || `<div class="vide">Aucune affaire.</div>`}</div>`);
+    <div class="m-pastilles">${MISSIONS.map(([k, t]) => `<span class="pastille ${statutMission(a, k)[1]}" title="${t} : ${statutMission(a, k)[0]}">${k === "pc" ? autorisation(a) : t}</span>`).join("")}</div>
+    <span class="pastille ${CLASSES_A[classeAffaire(a)][1]}">${CLASSES_A[classeAffaire(a)][0]}</span>
+    <span class="pastille ${estReno(a) ? "p-orange" : "p-bleu"}">${estReno(a) ? "Rénovation" : "Neuf"}</span>
+    <span class="actions-aff">${choixClasse(a)}<button class="btn sec petit" data-supaff="${a.id}" title="Supprimer l'affaire">${ico("x")}</button></span></div>`).join("")
+      || `<div class="vide">${q ? "Aucune affaire trouvée." : ongletAff === "archive" ? "Aucune affaire archivée." : "Aucune affaire ici."}</div>`}</div>`);
+  tous("[data-ongaff]", b => b.onclick = () => { ongletAff = b.dataset.ongaff; chercheAff = ""; vueAffaires(); });
+  lier("#chAff", () => { chercheAff = $("#chAff").value; clearTimeout(vueAffaires.t); vueAffaires.t = setTimeout(() => { vueAffaires(); const c = $("#chAff"); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }, 300); }, "oninput");
+  tous(".actions-aff", e => e.onclick = ev => ev.stopPropagation());
+  tous("[data-classe]", e => e.onchange = () => { const a = affaire(e.dataset.classe); classerAffaire(a, e.value); toast(`« ${a.nom} » : ${e.value === "auto" ? "classement automatique" : e.value === "archive" ? "archivée" : "classée en " + CLASSES_A[e.value][0].toLowerCase()}`); vueAffaires(); });
+  tous("[data-supaff]", e => e.onclick = () => { if (supprimerAffaire(affaire(e.dataset.supaff))) vueAffaires(); });
   tous("[data-aff]", e => e.onclick = () => { choisirAffaire(e.dataset.aff); allerA("#/"); });
 }
 function vueFicheAffaire(id) {
@@ -410,7 +469,9 @@ function vueFicheAffaire(id) {
     <div><label>E-mail</label><input id="fMail" type="email" value="${esc(c.email)}"></div></div>
     <h2>Terrain et projet</h2><div class="grille2"><div><label>Adresse du projet</label><input id="fAdrP" value="${esc(a.adresse_projet)}"></div><div><label>Commune</label><input id="fCom" value="${esc(a.commune)}" placeholder="ex. Le Lamentin"></div>
     <div><label>Références cadastrales</label><input id="fCad" value="${esc(a.cadastre)}" placeholder="ex. section AB n° 123"></div><div><label>Surface du terrain (m²)</label><input id="fSurf" inputmode="decimal" value="${esc(a.surface_terrain)}"></div></div>
+    ${nouv ? "" : `<h2>Classement</h2><div class="seg large" id="fClasse"><button data-k="auto" class="${!a.classement ? "on" : ""}">Automatique (${CLASSES_A[classeAuto(a)][0].toLowerCase()})</button>${Object.entries(CLASSES_A).map(([k, [t]]) => `<button data-k="${k}" class="${a.classement === k ? "on" : ""}">${k === "archive" ? "Archivée" : t}</button>`).join("")}</div>`}
     <div class="btns"><button class="btn" id="ok">Enregistrer</button>${nouv ? "" : `<button class="btn danger" id="sup">Supprimer l'affaire</button>`}<a class="btn sec" href="#/">Annuler</a></div></div>`);
+  tous("#fClasse button", b => b.onclick = () => { classerAffaire(a, b.dataset.k); tous("#fClasse button", x => x.classList.toggle("on", x === b)); toast("Classement enregistré"); });
   let type = a.type;
   tous("#fType button", b => b.onclick = () => { type = b.dataset.t; tous("#fType button", x => x.classList.toggle("on", x === b)); });
   $("#ok").onclick = () => {
@@ -421,7 +482,7 @@ function vueFicheAffaire(id) {
     if (nouv) data.affaires.push(a);
     enregistrer(a); choisirAffaire(a.id); allerA("#/");
   };
-  lier("#sup", () => { if (confirm(`Supprimer l'affaire « ${a.nom} » ? (les fichiers restent dans OneDrive)`)) { supprimer("affaires", a.id); choisirAffaire(""); allerA("#/affaires"); } });
+  lier("#sup", () => { if (supprimerAffaire(a)) allerA("#/affaires"); });
 }
 // statut d'une mission (dans l'en-tête de chaque fenêtre)
 function boutonStatut(a, m) {
@@ -441,13 +502,28 @@ function vueReglages() {
     ${compte ? "" : `<button class="btn" id="cnx">Se connecter avec Microsoft</button>`}
     <label>Dossier du maître d'œuvre dans OneDrive</label><input id="rDos" value="${esc(r.dossier)}">
     <div class="sous">Le fichier maitre_oeuvre.json et un dossier par affaire (plans, PLU, DCE…) y sont rangés.</div>
+    <label>Dossier DossierAdmin dans OneDrive (pièces des entreprises, consultations, contrats)</label><input id="rDosDA" value="${esc(r.dossierDA)}">
+    <div class="sous">Les fichiers des entreprises, des consultations et des contrats restent rangés comme avant, dans ce dossier.</div>
+    <div class="btns"><button class="btn sec" id="repriseDA">Reprendre les données de DossierAdmin</button></div>
+    <div class="sous">Relit base.json de DossierAdmin (entreprises, pièces, consultations, contrats, suivi financier). Ce que vous avez modifié ici depuis la dernière reprise est conservé.</div>
     <h3>Claude (analyse du PLU, descriptifs)</h3>
     <label>Clé API Claude</label><input id="rCle" type="password" value="${esc(s.cleClaude)}" placeholder="sk-ant-…" autocomplete="off">
     <div class="sous">La même clé que dans SuiviChantiers (Réglages).</div>
     <div class="btns"><button class="btn" id="ok">Enregistrer</button></div></div>`);
   lier("#cnx", seConnecter);
+  lier("#repriseDA", async () => {
+    if (!compte) return toast("Connectez-vous d'abord à OneDrive");
+    try {
+      toast("Lecture de DossierAdmin…", 30000);
+      const b = JSON.parse(await (await lireFichier(dossierDA() + "/base.json")).text());
+      const bilan = importerDossierAdmin(b, data, horodatage(), chantiersSC());
+      enregistrer();
+      toast(`DossierAdmin repris : ${bilan.ajoutes} ajout(s), ${bilan.maj} mise(s) à jour, ${bilan.gardes} fiche(s) modifiée(s) ici conservée(s)`, 7000);
+    } catch (e) { toast("Reprise impossible : " + e.message, 7000); }
+  });
   $("#ok").onclick = () => {
-    const r2 = reglages(); r2.dossier = $("#rDos").value.trim().replace(/^\/+|\/+$/g, "") || "Documents/MaitreOeuvre"; ecrireReglages(r2);
+    const r2 = reglages(); r2.dossier = $("#rDos").value.trim().replace(/^\/+|\/+$/g, "") || "Documents/MaitreOeuvre";
+    r2.dossierDA = $("#rDosDA").value.trim().replace(/^\/+|\/+$/g, "") || "Documents/DossierAdmin"; ecrireReglages(r2);
     const s2 = Object.assign(reglagesSC(), {cleClaude: $("#rCle").value.trim()}); localStorage.setItem(CLE.sc, JSON.stringify(s2));
     toast("Réglages enregistrés"); programmerSynchro(200);
   };
@@ -492,7 +568,7 @@ async function sauvegardeZip() {
     z.file("maitre_oeuvre.json", JSON.stringify(data, null, 1));
     const sc = localStorage.getItem("sc_donnees");
     if (sc) z.file("suivichantiers.json", sc);
-    z.file("LISEZ-MOI.txt", `Sauvegarde Maître d'œuvre du ${fr(date)}\r\nmaitre_oeuvre.json : affaires, DQE, métrés, analyses\r\nsuivichantiers.json : chantiers (copie de l'appareil)\r\nLes fichiers (plans, PLU, DCE) restent dans OneDrive > ${reglages().dossier}.\r\n`);
+    z.file("LISEZ-MOI.txt", `Sauvegarde Maître d'œuvre du ${fr(date)}\r\nmaitre_oeuvre.json : affaires, DQE, métrés, analyses, entreprises, consultations, contrats, suivi financier\r\nsuivichantiers.json : chantiers (copie de l'appareil)\r\nLes fichiers (plans, PLU, DCE) restent dans OneDrive > ${reglages().dossier}.\r\n`);
     const b = await z.generateAsync({type: "blob", compression: "DEFLATE"});
     telecharger(b, `Sauvegarde Maitre oeuvre ${date}.zip`);
     const r = reglages(); r.derniere_sauvegarde = d.toISOString(); ecrireReglages(r);

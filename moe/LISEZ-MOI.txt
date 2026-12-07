@@ -12,22 +12,38 @@ ACCUEIL
    (À faire / En cours / Terminé) et leur résumé.
  - Fiche de l'affaire : NEUF (TVA 8,50 %) ou RÉNOVATION (TVA 2,10 %).
 
+AFFAIRES : DOSSIERS, CHANTIERS, ARCHIVES
+ - Une affaire reste un DOSSIER tant qu'elle ne dépasse pas l'AVP ; elle devient
+   un CHANTIER dès que la mission PC / DP démarre (statut, PLU, pièces ou numéro).
+ - Fenêtre Affaires : onglets Chantiers / Dossiers / Archives / Toutes, recherche,
+   et pour chaque affaire : classer (auto, dossier, chantier, archives) ou supprimer.
+ - Les affaires archivées n'apparaissent plus dans le choix de l'affaire.
+
 AVPS : règles du logiciel DQE SERVIBAT (méthode rapide ou précise, options, lots).
        Rénovation : lot Démolition ajouté selon les lots cochés
        (gros œuvre 3 000 € x quantité, charpente/couverture 15 €/m², carrelage 15 €/m²,
        dépose des menuiseries 50 € l'unité). Export Excel et PDF.
 AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
        « Reprendre l'AVPS » : mêmes éléments, mêmes quantités, mêmes prix.
+       Filtres : Tous, Cochés, Avec métré, Sans métré, Quantité à saisir ;
+       tri par n°, désignation, montant ou localisation ; « Numéros dans l'ordre » :
+       les articles cochés sont renumérotés 05.1, 05.2… (écran et exports).
        Cocher les articles, métré ligne par ligne (« Séjour : 2 x 3,50 x 2,50 »),
        localisation, prix modifiables. Nouvel article : Claude propose le descriptif.
        Rénovation : onglet Synthèse / diagnostic / rapport photo (Word).
        Exports : DQE Excel (avec ou sans métré), DQE PDF, descriptif Word.
-PC   : PLU et PPRN (PDF) analysés par Claude : hauteur, reculs, emprise,
+PC / DP : choix Permis de construire ou Déclaration préalable. PLU et PPRN (PDF) analysés par Claude : hauteur, reculs, emprise,
        stationnement, aspect, prescriptions PPRN, tableau de vérification.
        Dossier complet, numéro et date du permis validé (repris dans ACT).
 PRO-DCE : DQE repris de l'AVP puis finalisé, plans d'exécution classés par lot,
        « Créer le dossier DCE » = un ZIP : DQE, CCTP (clauses communes + 1 par lot),
        DPGF Excel par lot, plans ; copie rangée dans OneDrive.
+       Fin du DCE (case cochée) : CCTP, DPGF et plans partent dans DossierAdmin
+       (Consultations\<affaire>) avec les lots et leur estimation : DossierAdmin crée
+       la consultation (dans la minute s'il est ouvert) ; la fiche chantier est créée
+       dans SuiviChantiers. Le DQE chiffré n'est pas envoyé aux entreprises.
+       Les entreprises retenues dans DossierAdmin reviennent seules dans ACT
+       (relecture de DossierAdmin toutes les 2 minutes, ou bouton « Relire »).
 ACT  : informations des contrats, estimation par lot, entreprise et montant
        retenus. (Consultations et contrats : DossierAdmin pour l'instant.)
 DET  : lien avec le chantier de SuiviChantiers (créé en un clic) ;

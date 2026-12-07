@@ -24,9 +24,9 @@ function blocsDQE(a, phase, R) {
     }
     return out;
   }
-  const tot = totauxDQE(a, phase), L = lignesDQE(a, phase), out = [];
+  const tot = totauxDQE(a, phase), L = lignesDQE(a, phase), out = [], nums = renumActive(a, phase) ? numerosDQE(a, phase) : {};
   for (const [lot] of entreesLots(tot)) {
-    out.push({lot, titre: BT.lots[lot] || "", ht: tot.lots[lot].ht, lignes: L.filter(x => x.art.lot === lot).map(x => ({code: x.art.code, titre: x.art.titre, unite: x.art.unite,
+    out.push({lot, titre: BT.lots[lot] || "", ht: tot.lots[lot].ht, lignes: L.filter(x => x.art.lot === lot).map(x => ({code: nums[x.art.code] || x.art.code, code_base: x.art.code, titre: x.art.titre, unite: x.art.unite,
       q: x.q, pu: x.pu, montant: x.montant, loc: x.sel.loc || "", desc: x.art.desc, metre: x.lignes.filter(l => l).map((l, i) => ({lib: l.lib, valeur: l.valeur, texte: String(x.sel.metre || "").split("\n").filter(t => t.trim())[i] || ""}))}))});
   }
   return out;
@@ -276,7 +276,7 @@ async function exporterRapportDiagnostic(a) {
   telecharger(await blobDocx(documentW(a, enf, "Diagnostic")), nomFichier(a, "Synthese diagnostic rapport photo") + ".docx");
 }
 async function exporterAnalysePLU(a) {
-  const X = D(), enf = await pageDeGarde(a, "ANALYSE PLU ET PPRN", "Permis de construire");
+  const X = D(), enf = await pageDeGarde(a, "ANALYSE PLU ET PPRN", LIB_AUTO[autorisation(a)]);
   for (const l of String(a.pc.analyse || "").split("\n")) {
     const m = l.match(/^(#{1,4})\s+(.*)$/);
     if (m) enf.push(titreW(m[2].replace(/\*\*/g, ""), Math.min(3, m[1].length)));
@@ -288,27 +288,66 @@ async function exporterAnalysePLU(a) {
 }
 
 /* ======================================================================= dossier DCE (ZIP) */
-async function exporterDCE(a, versOneDrive, etat) {
+// pièces du DCE : [{dossier (dans le ZIP), nom, blob, categorie (DossierAdmin), lot (lot DossierAdmin, "" = tous)}]
+const lotDA = l => LOT_SC[l] || (BT.lots[l] || l).toUpperCase();
+async function piecesDCE(a, etat) {
   const blocs = blocsDQE(a, "pro");
   if (!blocs.length) throw new Error("Le DQE du PRO est vide");
-  const z = new JSZip(), racine = nomDossier(`DCE - ${a.nom}`), f = z.folder(racine);
-  etat("DQE…"); f.file(nomFichier(a, "DQE PRO") + ".xlsx", await (await classeurDQE(a, "pro")).xlsx.writeBuffer());
-  etat("CCTP clauses communes…"); f.folder("CCTP").file("CCTP 00 - Clauses communes.docx", await docClausesCommunes(a));
+  const out = [], xl = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const enBlob = (buf, type) => buf instanceof Blob ? buf : new Blob([buf], {type});
+  etat("DQE…"); out.push({dossier: "", nom: nomFichier(a, "DQE PRO") + ".xlsx", blob: enBlob(await (await classeurDQE(a, "pro")).xlsx.writeBuffer(), xl), categorie: "", lot: "", dqe: true});
+  etat("CCTP clauses communes…"); out.push({dossier: "CCTP", nom: "CCTP 00 - Clauses communes.docx", blob: enBlob(await docClausesCommunes(a)), categorie: "CCTP", lot: ""});
   for (const b of blocs) {
     const nom = `${b.lot} - ${nomDossier(b.titre)}`;
     etat(`CCTP et DPGF du lot ${b.lot}…`);
-    f.folder("CCTP").file(`CCTP ${nom}.docx`, await docCCTP(a, b.lot, b.lignes));
-    f.folder("DPGF").file(`DPGF ${nom}.xlsx`, await (await classeurDPGF(a, b.lot)).xlsx.writeBuffer());
+    out.push({dossier: "CCTP", nom: `CCTP ${nom}.docx`, blob: enBlob(await docCCTP(a, b.lot, b.lignes)), categorie: "CCTP", lot: lotDA(b.lot)});
+    out.push({dossier: "DPGF", nom: `DPGF ${nom}.xlsx`, blob: enBlob(await (await classeurDPGF(a, b.lot)).xlsx.writeBuffer(), xl), categorie: "DPGF", lot: lotDA(b.lot)});
   }
   const pl = (a.pro || {}).plans || {};
   for (const [l, liste] of Object.entries(pl)) for (const p of liste) {
     etat(`Plans : ${p.nom}…`);
-    try { f.folder("Plans").folder(l === "00" ? "00 - Generaux" : `${l} - ${nomDossier(BT.lots[l] || "")}`).file(p.nom, await lireFichier(p.chemin)); }
-    catch (e) { throw new Error(`Plan « ${p.nom} » illisible (réseau ou connexion OneDrive)`); }
+    let blob; try { blob = await lireFichier(p.chemin); } catch (e) { throw new Error(`Plan « ${p.nom} » illisible (réseau ou connexion OneDrive)`); }
+    out.push({dossier: "Plans/" + (l === "00" ? "00 - Generaux" : `${l} - ${nomDossier(BT.lots[l] || "")}`), nom: p.nom, blob, categorie: "Plans d'exécution", lot: l === "00" ? "" : lotDA(l)});
   }
+  return out;
+}
+async function exporterDCE(a, versOneDrive, etat, pieces) {
+  pieces = pieces || await piecesDCE(a, etat);
+  const z = new JSZip(), racine = nomDossier(`DCE - ${a.nom}`), f = z.folder(racine);
+  for (const p of pieces) (p.dossier ? p.dossier.split("/").reduce((d, n) => d.folder(n), f) : f).file(p.nom, p.blob);
   etat("Compression…");
   const zip = await z.generateAsync({type: "blob", compression: "DEFLATE"}, m => etat(`Compression ${Math.round(m.percent)} %`));
   telecharger(zip, racine + ".zip");
   if (versOneDrive) { etat("Envoi dans OneDrive…"); await deposer(`${dossierAffaire(a)}/PRO-DCE/${racine} ${aujourdhui()}.zip`, zip, p => etat(`Envoi dans OneDrive ${Math.round(p * 100)} %`)); }
   etat(`Dossier créé : ${racine}.zip${versOneDrive ? " (et copie dans OneDrive)" : ""}`);
+}
+/* Fin du DCE → consultation dans DossierAdmin + fiche chantier dans SuiviChantiers.
+   Les pièces (CCTP, DPGF, plans ; pas le DQE chiffré) sont déposées directement dans
+   <DossierAdmin>/Consultations/<affaire>/Dossier de consultation/<catégorie>/, puis une demande
+   <DossierAdmin>/Depuis Maitre oeuvre/<affaire>.json : DossierAdmin crée la consultation à sa prochaine vérification. */
+async function envoyerConsultationDA(a, etat, pieces) {
+  if (!compte) throw new Error("Connectez-vous à OneDrive pour envoyer la consultation");
+  pieces = pieces || await piecesDCE(a, etat);
+  let ch = null, avert = "";
+  try { ch = creerChantierSC(a); } catch (e) { avert = e.message; }
+  const nomC = nomFichierDA(a.nom), base = `Consultations/${nomC}/Dossier de consultation`, liste = [];
+  const aEnvoyer = pieces.filter(p => !p.dqe);
+  for (const [i, p] of aEnvoyer.entries()) {
+    const rel = `${base}/${nomFichierDA(p.categorie)}/${p.nom}`;
+    etat(`Envoi à DossierAdmin ${i + 1}/${aEnvoyer.length} : ${p.nom}…`);
+    await deposer(`${dossierDA()}/${rel}`, p.blob);
+    liste.push({categorie: p.categorie, lot: p.lot, fichier: rel.replace(/\//g, "\\"), nom: p.nom});
+  }
+  const est = estimationsParLot(a);
+  const demande = {type: "consultation", version: 1, envoye_le: horodatage(), moe_affaire_id: a.id, nom: a.nom,
+    adresse: [a.adresse_projet, a.commune].filter(Boolean).join(" - "), client: a.client.nom || "", type_contrat: estReno(a) ? "ECM" : "CMI",
+    suivi_id: a.chantier_id || "", lots: Object.entries(est).sort((x, y) => ordreLot(x[0]) - ordreLot(y[0])).map(([lot, v]) => ({lot, estimation_ht: Math.round(v * 100) / 100})),
+    pieces: liste};
+  etat("Envoi de la demande à DossierAdmin…");
+  await deposer(`${dossierDA()}/Depuis Maitre oeuvre/${nomC} - ${a.id}.json`, new Blob([JSON.stringify(demande, null, 1)], {type: "application/json"}));
+  a.pro.consultation_le = aujourdhui();
+  a.statuts = a.statuts || {}; if (a.statuts.pro !== "fait") a.statuts.pro = "fait"; if (!a.statuts.act) a.statuts.act = "cours";
+  enregistrer(a);
+  etat(`Consultation envoyée à DossierAdmin (${liste.length} pièces, ${demande.lots.length} lots)${ch ? ` · fiche chantier « ${ch.nom} » dans SuiviChantiers` : ""}.`);
+  return {pieces: liste.length, lots: demande.lots.length, chantier: ch, avert};
 }
