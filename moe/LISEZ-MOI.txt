@@ -30,7 +30,10 @@ AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
        les articles cochés sont renumérotés 05.1, 05.2… (écran et exports).
        Cocher les articles, métré ligne par ligne (« Séjour : 2 x 3,50 x 2,50 »),
        localisation, prix modifiables. Nouvel article : Claude propose le descriptif.
-       Rénovation : onglet Synthèse / diagnostic / rapport photo (Word).
+       Rénovation : onglet Synthèse / diagnostic / rapport photo, comme Dossier AAH :
+       diagnostic par poste (21 postes), état BON / MOYEN / MAUVAIS / Non visible,
+       phrases types de Dossier AAH à cocher (+ nouvelles phrases), une photo par poste ;
+       rapport photo par pièce (2 photos, 3 pièces par page). Export Word.
        Exports : DQE Excel (avec ou sans métré), DQE PDF, descriptif Word.
 PC / DP : choix Permis de construire ou Déclaration préalable. PLU et PPRN (PDF) analysés par Claude : hauteur, reculs, emprise,
        stationnement, aspect, prescriptions PPRN, tableau de vérification.

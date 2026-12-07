@@ -14,7 +14,8 @@ function articles(a, phase) {
     .map(x => Object.assign({}, x, {lot: x.code.split(".")[0], pu: s.prix[x.code] ?? x.pu, desc: s.desc[x.code] ?? x.desc ?? ""}));
   return liste.sort((x, y) => cmpCode(x.code, y.code));
 }
-const lotsBase = () => Object.entries(BT.lots).filter(([l]) => l !== LOT_CLAUSES);
+// les clés "10"…"23" passent sinon avant "01"…"09" (ordre des objets JavaScript) : on trie par numéro
+const lotsBase = () => Object.entries(BT.lots).filter(([l]) => l !== LOT_CLAUSES).sort((x, y) => cmpCode(x[0], y[0]));
 function etatDQE(a, phase) {
   a[phase] = a[phase] || {};
   const d = a[phase]; d.sel = d.sel || {}; d.extra = d.extra || [];
@@ -293,37 +294,143 @@ function dqeRecap(a, phase, tot) {
     </tbody><tfoot><tr><td>Total</td><td class="num">${euros(tot.ht, 2)}</td><td class="num">${euros(tot.tva, 2)}</td><td class="num"><b>${euros(tot.ttc, 2)}</b></td></tr></tfoot></table></div>`;
 }
 
-/* ---------------- rénovation : synthèse, diagnostic, rapport photo */
-function vueDiagnostic(a) {
+
+/* ======================================================================= rénovation : diagnostic et rapport photo (mêmes que Dossier AAH) */
+// postes, états et phrases types repris du logiciel Dossier AAH (phrases.json)
+const POSTES_DIAG = [["fondations", "GROS ŒUVRE", "Fondations"], ["structure", "GROS ŒUVRE", "Structure"], ["charpente", "GROS ŒUVRE", "Charpente"], ["couverture", "GROS ŒUVRE", "Couverture"], ["etancheite", "ÉTANCHÉITÉ / ISOLATION / VENTILATION", "Étanchéité des murs extérieurs"], ["menuiseries", "ÉTANCHÉITÉ / ISOLATION / VENTILATION", "Menuiseries"], ["ventilation", "ÉTANCHÉITÉ / ISOLATION / VENTILATION", "Ventilation"], ["electricite", "RÉSEAUX", "Installation électrique"], ["gaz", "RÉSEAUX", "Installation de gaz"], ["vmc", "RÉSEAUX", "Conduits VMC ou autres"], ["eau", "RÉSEAUX", "Alimentation d'eau"], ["eaux_usees", "RÉSEAUX", "Évacuation des eaux usées"], ["eau_chaude", "ÉQUIPEMENTS", "Production d'eau chaude"], ["incendie", "ÉQUIPEMENTS", "Installation de sécurité incendie"], ["cuisine", "ÉQUIPEMENTS", "Cuisine et coin cuisine"], ["salle_eau", "ÉQUIPEMENTS", "Salle d'eau"], ["organisation", "ORGANISATION FONCTIONNELLE", "Organisation spatiale et caractéristiques techniques"], ["peintures", "ORGANISATION FONCTIONNELLE", "Peintures intérieures"], ["sols", "ORGANISATION FONCTIONNELLE", "Revêtement de sol"], ["plafonds", "ORGANISATION FONCTIONNELLE", "Plafonds"], ["diagnostics", "AUTRES", "Diagnostics réglementaires"]];
+const ETATS_DIAG = ["BON", "MOYEN", "MAUVAIS", "Non visible"];
+const COUL_ETAT = {BON: "#c6efce", MOYEN: "#ffeb9c", MAUVAIS: "#ffc7ce", "Non visible": "#d9d9d9"};
+const PIECES_DIAG = ["EXTERIEUR", "FACADE", "TERRASSE", "SEJOUR", "CUISINE", "CH1", "CH2", "CH3", "CH4", "SDB 1", "SDB 2", "WC INDEPENDANT", "COULOIR", "BUANDERIE", "GARAGE", "TOITURE", "CHARPENTE", "SOUS SOL", "TABLEAU ELECTRIQUE", "FOSSE SEPTIQUE"];
+const PHRASES_AAH = {"fondations": {"BON": ["Les fondations visibles ne présentent pas de désordre apparent.", "Aucun tassement ni fissuration liée aux fondations n'a été constaté."], "MOYEN": ["Des zones présentent des éclats de béton.", "Quelques fissures fines sont visibles en pied de mur, sans tassement apparent.", "Les fondations sont déchaussées localement et nécessitent une reprise."], "MAUVAIS": ["Des zones présentent des éclats de béton.", "La structure ne répond pas aux exigences parasismiques en vigueur dans la région.", "Les semelles sont déchaussées et nécessitent un renforcement (longrines, reprise en sous-œuvre).", "Des tassements différentiels sont visibles (fissures en escalier, ouvertures déformées)."], "Non visible": ["Les fondations ne sont pas visibles et n'ont pas pu être vérifiées.", "La structure ne répond pas aux exigences parasismiques en vigueur dans la région."]}, "structure": {"BON": ["La structure générale est constituée d'éléments en béton.", "Aucune fissuration significative n'est constatée sur les éléments porteurs."], "MOYEN": ["La structure générale est constituée d'éléments en béton.", "Des fissurations ponctuelles sont observées sur les murs porteurs.", "Quelques éclats de béton laissent apparaître des aciers à traiter."], "MAUVAIS": ["La structure générale est constituée d'éléments en béton.", "Des fissurations et des éclats de béton sont observés, témoignant de dégradations localisées du matériau.", "Des aciers apparents et corrodés sont visibles sur poteaux, poutres ou linteaux.", "Absence de chaînages et de raidisseurs conformes aux règles parasismiques."], "Non visible": ["Les éléments de structure sont masqués par les revêtements et n'ont pas pu être vérifiés."]}, "charpente": {"BON": ["La charpente est en bon état apparent.", "Les bois ne présentent pas de trace d'attaque d'insectes ni de pourriture."], "MOYEN": ["Certaines pièces de charpente présentent des traces d'humidité.", "Quelques pannes et chevrons sont à remplacer ponctuellement.", "Un traitement préventif des bois est à prévoir."], "MAUVAIS": ["La charpente ne répond pas aux normes et exigences structurelles actuellement en vigueur.", "Certaines pannes présentent des faiblesses mécaniques susceptibles d'altérer la stabilité de l'ouvrage.", "Les bois sont attaqués par les termites et/ou pourris.", "Les fixations (feuillards, équerres anticycloniques) sont absentes ou corrodées."], "Non visible": ["La charpente n'est pas accessible (faux plafond fermé) et n'a pas pu être vérifiée."]}, "couverture": {"BON": ["La couverture est en bon état et assure son rôle d'étanchéité.", "Les gouttières et descentes sont en place et fonctionnelles."], "MOYEN": ["Quelques tôles présentent des traces de corrosion.", "Des fixations sont à reprendre ponctuellement.", "Les gouttières sont à nettoyer et à reprendre localement."], "MAUVAIS": ["La couverture présente un état général nécessitant une réfection complète afin de rétablir son intégrité fonctionnelle.", "Plusieurs raccords entre tôles présentent des défauts d'alignement ou d'étanchéité.", "Les tôles sont fortement corrodées et percées, des infiltrations sont constatées.", "Absence de gouttières et de descentes d'eaux pluviales."], "Non visible": ["La couverture n'a pas pu être observée (accès impossible)."]}, "etancheite": {"BON": ["Les enduits et peintures de façade sont en bon état.", "Aucune trace d'humidité n'est constatée."], "MOYEN": ["Les peintures de façade sont usées.", "Quelques fissures d'enduit sont à reprendre.", "Des traces d'humidité ponctuelles sont visibles."], "MAUVAIS": ["Les peintures sont très usées et même inexistantes sur certaines façades.", "Traces d'humidité dans la plupart des pièces.", "Les enduits sont fissurés et décollés par endroits.", "Des remontées capillaires sont visibles en pied de mur.", "Il n'ya pas d'enduit sur certaines facades"], "Non visible": ["Les façades n'ont pas pu être observées dans leur totalité."]}, "menuiseries": {"BON": ["Les menuiseries sont en bon état et fonctionnent correctement."], "MOYEN": ["Certaines menuiseries présentent des difficultés de fermeture.", "Les quincailleries sont à reprendre ponctuellement.", "Quelques lames de jalousies sont manquantes ou cassées."], "MAUVAIS": ["Les menuiseries présentent des défauts d'étanchéité compromettant leur performance.", "Des dysfonctionnements de fermeture sont constatés sur plusieurs menuiseries.", "Les menuiseries sont vétustes et corrodées, leur remplacement est nécessaire.", "Les menuiseries n'assurent plus la sécurité anti-effraction du logement."], "Non visible": ["Les menuiseries n'ont pas pu être vérifiées."]}, "ventilation": {"BON": ["La ventilation naturelle des pièces est assurée correctement."], "MOYEN": ["La ventilation des pièces humides est insuffisante.", "Les grilles de ventilation sont obstruées ou partiellement absentes."], "MAUVAIS": ["Les pièces humides ne disposent d'aucune ventilation.", "L'absence de ventilation entraîne de la condensation et des moisissures."], "Non visible": ["Non renseigné dans le dossier source."]}, "electricite": {"BON": ["L'installation électrique est récente et paraît conforme.", "Le tableau électrique est équipé de dispositifs différentiels."], "MOYEN": ["L'installation électrique nécessite une mise en conformité partielle.", "Certains appareillages (prises, interrupteurs) sont à remplacer.", "La mise à la terre est à vérifier.", "Une verification de l'installaiton est necessaire"], "MAUVAIS": ["L'installation électrique n'est pas aux normes.", "Elle présente un risque important.", "Des fils sont apparents et des branchements sont réalisés sans protection.", "Le tableau électrique est vétuste, sans protection différentielle ni mise à la terre."], "Non visible": ["L'installation électrique n'a pas pu être vérifiée."]}, "gaz": {"BON": ["Pas d'installation.", "L'installation gaz (bouteille) est en bon état, flexible en cours de validité."], "MOYEN": ["Le flexible de gaz est à remplacer (date de validité dépassée)."], "MAUVAIS": ["L'installation gaz présente un risque (flexible périmé, bouteille à l'intérieur sans ventilation)."], "Non visible": ["Pas d'installation."]}, "vmc": {"BON": ["Pas de VMC.", "La ventilation est naturelle, sans conduit."], "MOYEN": ["Les conduits existants sont à nettoyer et à reprendre."], "MAUVAIS": ["Pas de VMC.", "Les conduits sont dégradés ou obstrués."], "Non visible": ["Pas de VMC."]}, "eau": {"BON": ["L'alimentation d'eau est raccordée directement dans le compteur existant.", "Le réseau d'alimentation est en bon état."], "MOYEN": ["Des fuites ponctuelles sont constatées sur le réseau.", "Les canalisations sont anciennes et à remplacer partiellement."], "MAUVAIS": ["Le réseau d'alimentation est vétuste et fuyard.", "Les canalisations sont apparentes et non protégées.", "La pression et le débit sont insuffisants."], "Non visible": ["Le réseau d'alimentation est encastré et n'a pas pu être vérifié."]}, "eaux_usees": {"BON": ["Les évacuations sont raccordées au réseau public d'assainissement.", "Les évacuations fonctionnent correctement."], "MOYEN": ["Les évacuations sont raccordées à une fosse septique en béton assurant le traitement individuel des eaux usées.", "Des odeurs et des écoulements lents sont signalés.", "La fosse n'est pas aux normes mais l'espace ne permet pas d'en implanter une"], "MAUVAIS": ["Les évacuations sont raccordées à une fosse septique en béton assurant le traitement individuel des eaux usées.", "Une partie des évacuations est directement reliée au réseau public d'assainissement.", "La fosse septique est vétuste et non conforme.", "Les eaux usées sont rejetées directement dans le milieu naturel."], "Non visible": ["Le système d'assainissement n'a pas pu être localisé."]}, "eau_chaude": {"BON": ["Chauffe-eau solaire.", "Chauffe-eau électrique.", "La production d'eau chaude fonctionne correctement."], "MOYEN": ["Le chauffe-eau est ancien et présente des traces de corrosion."], "MAUVAIS": ["Absence de production d'eau chaude.", "Le chauffe-eau est hors service."], "Non visible": ["La production d'eau chaude n'a pas pu être vérifiée."]}, "incendie": {"BON": ["Le logement est équipé de détecteurs de fumée en état de fonctionnement."], "MOYEN": ["Le détecteur de fumée existant est à remplacer."], "MAUVAIS": ["Il n'y a ni détecteur ni autre équipement lié."], "Non visible": ["Non vérifié."]}, "cuisine": {"BON": ["La cuisine est équipée et en bon état."], "MOYEN": ["Le carrelage du plan de travail ainsi que celui de la crédence présentent des dégradations partielles.", "L'évier et la robinetterie sont à remplacer."], "MAUVAIS": ["Le plan de travail présente plusieurs éclats de béton altérant sa surface et sa durabilité.", "Le carrelage du plan de travail ainsi que celui de la crédence présentent des dégradations partielles susceptibles de compromettre l'hygiène.", "Les équipements sont vétustes et non fonctionnels."], "Non visible": ["La cuisine n'a pas pu être visitée."]}, "salle_eau": {"BON": ["La salle d'eau est en bon état et fonctionnelle."], "MOYEN": ["Les équipements sanitaires sont anciens et à remplacer partiellement.", "Les joints et la faïence sont à reprendre."], "MAUVAIS": ["Les équipements, réseaux d'alimentation et d'évacuation ne sont pas aux normes.", "La salle d'eau n'est pas adaptée à l'occupant (accessibilité PMR à prévoir).", "Des infiltrations sont constatées autour de la douche."], "Non visible": ["La salle d'eau n'a pas pu être visitée."]}, "organisation": {"BON": ["L'organisation des pièces est satisfaisante.", "Les pièces sont bien éclairées naturellement."], "MOYEN": ["Les pièces sont de petites tailles.", "Le séjour est mal éclairé."], "MAUVAIS": ["Les pièces sont de petites tailles, aucune chambre ne dépasse les 9 m².", "Le séjour est mal éclairé.", "Il n'y a pas de protection phonique particulière.", "Certaines pièces sont commandées (passage obligé par une chambre)."], "Non visible": ["Non vérifié."]}, "peintures": {"BON": ["Les peintures intérieures sont en bon état."], "MOYEN": ["Les peintures intérieures sont usées et à reprendre.", "Des traces d'humidité sont visibles."], "MAUVAIS": ["Des traces d'humidité sont visibles.", "Certaines pièces n'ont pas de revêtement.", "Les peintures s'écaillent et des moisissures sont présentes."], "Non visible": ["Non vérifié."]}, "sols": {"BON": ["Les revêtements de sol sont en bon état."], "MOYEN": ["Le carrelage est ancien et présente des carreaux fissurés ou décollés."], "MAUVAIS": ["Le carrelage est très ancien et même inexistant dans une pièce.", "Le sol est en béton brut dans plusieurs pièces.", "Les revêtements sont décollés et présentent un risque de chute."], "Non visible": ["Non vérifié."]}, "plafonds": {"BON": ["Les plafonds sont en bon état."], "MOYEN": ["Les faux plafonds sont en lambris bois PVC.", "Quelques lames de faux plafond sont à remplacer."], "MAUVAIS": ["Les faux plafonds sont en lambris bois PVC.", "Les plafonds sont en béton et présentent des éclats de béton.", "Des traces d'infiltration sont visibles en plafond.", "Absence de faux plafond dans certaines pièces."], "Non visible": ["Non vérifié."]}, "diagnostics": {"BON": ["Les diagnostics réglementaires ont été fournis et ne signalent pas de matériau dangereux."], "MOYEN": ["Le client n'a pas fourni les diagnostics.", "Visuellement, il n'y aurait pas de matériaux susceptibles de contenir de l'amiante."], "MAUVAIS": ["Le client n'a pas fourni les diagnostics.", "Visuellement, il n'y aurait pas de matériaux susceptibles de contenir de l'amiante.", "Indices de termites visibles.", "Des matériaux susceptibles de contenir de l'amiante sont présents (plaques fibrociment)."], "Non visible": ["Le client n'a pas fourni les diagnostics."]}};
+// bibliothèque de phrases : celles de Dossier AAH + celles ajoutées ici (valables pour toutes les affaires)
+function biblioDiag() {
+  let p = data.parametres.find(x => x.id === "phrases_diag");
+  if (!p) { p = {id: "phrases_diag", ajouts: {}, retraits: {}}; data.parametres.push(p); }
+  p.ajouts = p.ajouts || {}; p.retraits = p.retraits || {}; return p;
+}
+function phrasesPoste(cle, etat) {
+  const b = biblioDiag(), aj = ((b.ajouts[cle] || {})[etat]) || [], re = ((b.retraits[cle] || {})[etat]) || [];
+  return [...((PHRASES_AAH[cle] || {})[etat] || []), ...aj].filter((x, i, l) => !re.includes(x) && l.indexOf(x) === i);
+}
+function etatDiag(a) {
   const g = a.avp.diagnostic = a.avp.diagnostic || {synthese: "", diagnostic: "", photos: []};
-  return `<div class="grille g2e"><div><h2>Synthèse</h2><div class="carte" style="padding:10px"><textarea id="gS" style="min-height:180px;border:0;outline:0" placeholder="Contexte, demande du maître d'ouvrage, état général du bâtiment, contraintes…">${esc(g.synthese)}</textarea></div>
-    <h2>Diagnostic</h2><div class="carte" style="padding:10px"><textarea id="gD" style="min-height:260px;border:0;outline:0" placeholder="Structure, toiture, menuiseries, réseaux, humidité, termites, amiante/plomb…">${esc(g.diagnostic)}</textarea></div></div>
-    <div><h2>Rapport photo<span class="a-droite"><button class="btn sec petit" id="ajPh">${ico("camera")} Ajouter des photos</button></span></h2>
-    <div class="carte">${g.photos.map((p, i) => `<div class="ligne"><span>${ico("camera")}</span><div class="corps"><a href="#" data-ouvrir="${esc(p.chemin)}">${esc(p.nom)}</a>
-      <input data-leg="${i}" value="${esc(p.legende || "")}" placeholder="Légende (pièce, constat…)"></div><button class="btn sec petit" data-supph="${i}">${ico("x")}</button></div>`).join("") || `<div class="vide">Aucune photo.</div>`}</div>
-    <div class="btns"><button class="btn" id="xRap">${ico("word")} Rapport Word (synthèse, diagnostic, photos)</button></div></div></div>`;
+  g.postes = g.postes || {};
+  for (const [k] of POSTES_DIAG) g.postes[k] = g.postes[k] || {etat: "", texte: "", photo: null};
+  if (!g.pieces) g.pieces = (g.photos || []).map(p => ({titre: (p.legende || p.nom.replace(/\.[^.]+$/, "")).toUpperCase(), photo1: {nom: p.nom, chemin: p.chemin}, photo2: null}));
+  return g;
+}
+let posteDiag = "fondations", ongletDiag = "diag", toutesPhrases = false;
+async function envoyerPhotoDiag(a, f, prefixe) {
+  const b = await reduireImage(f), nom = nomDossier(`${prefixe} ${f.name.replace(/\.[^.]+$/, "")}`).slice(0, 70) + ".jpg";
+  const chemin = `${dossierAffaire(a)}/AVP/Photos diagnostic/${nom}`;
+  toast(`Envoi de ${f.name}…`, 60000); await deposer(chemin, b); toast("Photo enregistrée");
+  return {nom, chemin};
+}
+function vueDiagnostic(a) {
+  const g = etatDiag(a);
+  const sousOng = `<div class="seg large" style="margin-bottom:12px">${[["syn", "1. Synthèse"], ["diag", "2. Diagnostic"], ["photos", "3. Rapport photo"]].map(([k, t]) => `<button data-ongd="${k}" class="${ongletDiag === k ? "on" : ""}">${t}</button>`).join("")}</div>
+    <button class="btn" id="xRap" style="margin-left:10px">${ico("word")} Rapport Word (synthèse, diagnostic, photos)</button>`;
+  if (ongletDiag === "syn") return sousOng + `<div class="carte" style="padding:10px"><label style="margin-top:0">Synthèse : contexte, demande du maître d'ouvrage, état général, contraintes</label><textarea id="gS" style="min-height:260px">${esc(g.synthese)}</textarea></div>
+    ${g.diagnostic ? `<div class="carte" style="padding:10px"><label style="margin-top:0">Remarques générales du diagnostic (ancien texte libre, repris dans le rapport)</label><textarea id="gD" style="min-height:140px">${esc(g.diagnostic)}</textarea></div>` : ""}`;
+  if (ongletDiag === "photos") {
+    const avec = g.pieces.filter(p => p.photo1 || p.photo2).length;
+    return sousOng + `<div class="info">Une ligne par pièce, deux photos chacune (titres modifiables). Seules les pièces ayant au moins une photo vont dans le rapport (3 pièces par page) — comme dans Dossier AAH.</div>
+      <div class="barre-outils"><input id="nvPiece" list="piecesDiag" placeholder="Pièce (ex. SEJOUR)" style="max-width:240px"><datalist id="piecesDiag">${PIECES_DIAG.map(x => `<option value="${x}">`).join("")}</datalist>
+      <button class="btn sec petit" id="ajPiece">${ico("plus")} Ajouter la pièce</button><button class="btn sec petit" id="supVides">Supprimer les pièces sans photo</button>
+      <span class="sous" style="margin-left:auto">${g.pieces.length} pièce(s) dont ${avec} avec photo(s) → ${Math.max(1, Math.ceil(avec / 3))} page(s)</span></div>
+      <div class="carte">${g.pieces.map((p, i) => `<div class="ligne piece-diag"><input class="titre-piece" data-tpi="${i}" value="${esc(p.titre)}">
+        ${[1, 2].map(n => { const ph = p["photo" + n]; return ph ? `<span class="ph-diag"><a href="#" data-ouvrir="${esc(ph.chemin)}">${ico("camera")} ${esc(court(ph.nom, 26))}</a> <button class="btn sec petit" data-retph="${i}|${n}" title="Retirer la photo">${ico("x")}</button></span>`
+          : `<button class="btn sec petit" data-ajph="${i}|${n}">${ico("camera")} Photo ${n}</button>`; }).join("")}
+        <span style="margin-left:auto;white-space:nowrap"><button class="btn sec petit" data-monp="${i}|-1">▲</button> <button class="btn sec petit" data-monp="${i}|1">▼</button> <button class="btn sec petit" data-suppi="${i}" title="Supprimer la pièce">${ico("x")}</button></span></div>`).join("") || `<div class="vide">Aucune pièce : ajoutez-en (EXTERIEUR, SEJOUR, CUISINE…).</div>`}</div>`;
+  }
+  // diagnostic par poste
+  let rub = "", liste = "";
+  for (const [k, r, lib] of POSTES_DIAG) {
+    if (r !== rub) { rub = r; liste += `<div class="rub-diag">${esc(r)}</div>`; }
+    const d = g.postes[k];
+    liste += `<div class="poste-diag ${posteDiag === k ? "on" : ""}" data-poste="${k}"><span>${esc(lib)}${d.photo ? " 📷" : ""}</span>
+      <span class="etat-diag" style="background:${COUL_ETAT[d.etat] || "#fff"}">${esc(d.etat || "—")}</span><span class="ok-diag">${d.texte ? "✔" : ""}</span></div>`;
+  }
+  const [, , lib] = POSTES_DIAG.find(x => x[0] === posteDiag), d = g.postes[posteDiag], lignes = d.texte.split("\n").map(l => l.trim());
+  const etats = toutesPhrases ? ETATS_DIAG : d.etat ? [d.etat] : [];
+  const phr = etats.map(e => { const l = phrasesPoste(posteDiag, e);
+    return `${toutesPhrases || e !== d.etat ? `<div class="etat-titre" style="background:${COUL_ETAT[e]}">${e}</div>` : ""}${l.map((t, i) => `<label class="phrase-diag"><input type="checkbox" data-phr="${e}|${i}" ${lignes.includes(t.trim()) ? "checked" : ""}> <span>${esc(t)}</span>${(((biblioDiag().ajouts[posteDiag] || {})[e]) || []).includes(t) ? ` <span class="pastille p-jaune">ajoutée</span>` : ""}<button class="btn sec petit" data-supphr="${e}|${i}" title="Retirer cette phrase type de la bibliothèque">${ico("x")}</button></label>`).join("")
+      || `<div class="sous">(aucune phrase type pour l'état ${e} — ajoutez-en avec « + Nouvelle phrase type »)</div>`}`; }).join("");
+  return sousOng + `<div class="diag-grille"><div class="carte liste-postes">${liste}</div>
+    <div class="carte pad"><div class="fiche-aff" style="margin-bottom:8px"><h3 style="margin:0">${esc(lib)}</h3>
+      <div class="seg">${ETATS_DIAG.map(e => `<button data-etat="${e}" class="${d.etat === e ? "on" : ""}" style="${d.etat === e ? `background:${COUL_ETAT[e]};color:#17283f` : ""}">${e}</button>`).join("")}</div></div>
+      <label class="case" style="border:0;padding:0;display:inline-flex;gap:6px;width:auto"><input type="checkbox" id="toutesPh" style="width:auto" ${toutesPhrases ? "checked" : ""}> Voir les phrases de tous les états</label>
+      <div class="sous" style="margin:6px 0">Phrases types — cochez pour ajouter au texte, décochez pour retirer :</div>
+      <div class="phrases-diag">${d.etat || toutesPhrases ? phr : `<div class="vide">Choisissez d'abord l'état du poste (BON, MOYEN, MAUVAIS, Non visible).</div>`}</div>
+      <div class="btns"><button class="btn sec petit" id="nvPhr">${ico("plus")} Nouvelle phrase type</button><button class="btn sec petit" id="selPhr">Enregistrer le texte sélectionné comme phrase type</button></div>
+      <label>Observations du poste (texte final, modifiable librement)</label><textarea id="tPoste" style="min-height:150px">${esc(d.texte)}</textarea>
+      <div class="btns" style="align-items:center"><span>Photo associée :</span>${d.photo ? `<a href="#" data-ouvrir="${esc(d.photo.chemin)}">${ico("camera")} ${esc(d.photo.nom)}</a><button class="btn sec petit" id="retPhP">${ico("x")} Retirer</button>` : ""}
+      <button class="btn sec petit" id="ajPhP">${ico("camera")} ${d.photo ? "Changer" : "Ajouter"} la photo</button><button class="btn sec petit" id="vider" style="margin-left:auto">Vider le texte</button>
+      <button class="btn sec petit" id="suivant">Poste suivant ›</button></div></div></div>`;
 }
 function brancherDiagnostic(a) {
-  const g = a.avp.diagnostic; let t = null;
+  const g = etatDiag(a); let t = null;
   const plusTard = () => { clearTimeout(t); t = setTimeout(() => enregistrer(a), 600); };
-  edition = true;
-  $("#gS").oninput = () => { g.synthese = $("#gS").value; plusTard(); };
-  $("#gD").oninput = () => { g.diagnostic = $("#gD").value; plusTard(); };
-  tous("[data-leg]", e => e.oninput = () => { g.photos[+e.dataset.leg].legende = e.value; plusTard(); });
+  const redessiner = () => { const y = scrollY; vueDQE("avp"); scrollTo(0, y); };
+  tous("[data-ongd]", b => b.onclick = () => { ongletDiag = b.dataset.ongd; redessiner(); });
+  lier("#xRap", () => exporterAvecAttente(() => exporterRapportDiagnostic(a), "Rapport"));
   tous("[data-ouvrir]", e => e.onclick = ev => { ev.preventDefault(); ouvrirFichier(e.dataset.ouvrir); });
-  tous("[data-supph]", e => e.onclick = () => { if (confirm("Retirer cette photo du rapport ?")) { g.photos.splice(+e.dataset.supph, 1); enregistrer(a); vueDQE("avp"); } });
-  $("#ajPh").onclick = async () => {
-    const fs = await choisirFichiers({accept: "image/*"}); let n = 0;
-    for (const f of fs) {
-      try {
-        toast(`Envoi de ${f.name}…`, 60000);
-        const b = await reduireImage(f), nom = f.name.replace(/\.[^.]+$/, "") + ".jpg", chemin = `${dossierAffaire(a)}/AVP/Photos diagnostic/${nom}`;
-        await deposer(chemin, b); g.photos.push({nom, chemin, legende: ""}); n++;
-      } catch (e) { toast(e.message, 6000); break; }
-    }
-    if (n) { enregistrer(a); toast(n + " photo(s) ajoutée(s)"); vueDQE("avp"); }
+  if (ongletDiag === "syn") {
+    edition = true;
+    lier("#gS", () => { g.synthese = $("#gS").value; plusTard(); }, "oninput");
+    lier("#gD", () => { g.diagnostic = $("#gD").value; plusTard(); }, "oninput");
+    return;
+  }
+  if (ongletDiag === "photos") {
+    edition = true;
+    const ajouter = () => { const v = $("#nvPiece").value.trim().toUpperCase(); if (!v) return toast("Indiquez la pièce"); g.pieces.push({titre: v, photo1: null, photo2: null}); enregistrer(a); redessiner(); };
+    lier("#ajPiece", ajouter); lier("#nvPiece", e => { if (e.key === "Enter") ajouter(); }, "onkeydown");
+    lier("#supVides", () => { const n = g.pieces.length; g.pieces = g.pieces.filter(p => p.photo1 || p.photo2); enregistrer(a); toast(`${n - g.pieces.length} pièce(s) sans photo supprimée(s)`); redessiner(); });
+    tous("[data-tpi]", e => e.oninput = () => { g.pieces[+e.dataset.tpi].titre = e.value; plusTard(); });
+    tous("[data-suppi]", b => b.onclick = () => { const p = g.pieces[+b.dataset.suppi]; if ((p.photo1 || p.photo2) && !confirm(`Supprimer la pièce « ${p.titre} » et ses photos du rapport ? (elles restent dans OneDrive)`)) return; g.pieces.splice(+b.dataset.suppi, 1); enregistrer(a); redessiner(); });
+    tous("[data-monp]", b => b.onclick = () => { const [i, s] = b.dataset.monp.split("|").map(Number), k = i + s; if (k < 0 || k >= g.pieces.length) return; [g.pieces[i], g.pieces[k]] = [g.pieces[k], g.pieces[i]]; enregistrer(a); redessiner(); });
+    tous("[data-retph]", b => b.onclick = () => { const [i, n] = b.dataset.retph.split("|"); g.pieces[+i]["photo" + n] = null; enregistrer(a); redessiner(); });
+    tous("[data-ajph]", b => b.onclick = async () => {
+      const [i, n] = b.dataset.ajph.split("|"), [f] = await choisirFichiers({accept: "image/*", multiple: false}); if (!f) return;
+      try { g.pieces[+i]["photo" + n] = await envoyerPhotoDiag(a, f, `${g.pieces[+i].titre} ${n}`); enregistrer(a); redessiner(); } catch (e) { toast(e.message, 6000); }
+    });
+    return;
+  }
+  const d = g.postes[posteDiag], k = posteDiag;
+  tous("[data-poste]", e => e.onclick = () => { posteDiag = e.dataset.poste; redessiner(); });
+  tous("[data-etat]", b => b.onclick = () => { d.etat = d.etat === b.dataset.etat ? "" : b.dataset.etat; enregistrer(a); redessiner(); });
+  lier("#toutesPh", () => { toutesPhrases = $("#toutesPh").checked; redessiner(); }, "onchange");
+  const tp = $("#tPoste");
+  tp.oninput = () => { d.texte = tp.value.trim(); plusTard(); edition = true;
+    const l = tp.value.split("\n").map(x => x.trim()); tous("[data-phr]", c => { const [e, i] = c.dataset.phr.split("|"); c.checked = l.includes(phrasesPoste(k, e)[+i].trim()); }); };
+  tous("[data-phr]", c => c.onchange = () => {
+    const [e, i] = c.dataset.phr.split("|"), ph = phrasesPoste(k, e)[+i];
+    let l = tp.value.split("\n").filter(x => x.trim());
+    if (c.checked) { if (!l.map(x => x.trim()).includes(ph.trim())) l.push(ph); } else l = l.filter(x => x.trim() !== ph.trim());
+    tp.value = l.join("\n"); d.texte = tp.value.trim(); enregistrer(a);
+  });
+  tous(".phrase-diag", e => e.onclick = ev => { if (ev.target.closest("button")) ev.preventDefault(); });
+  const ajoutBiblio = (ph, etat) => {
+    if (!ETATS_DIAG.includes(etat)) return toast("Choisissez d'abord l'état du poste");
+    const b = biblioDiag(); ph = ph.replace(/\s+/g, " ").trim(); if (!ph) return;
+    b.ajouts[k] = b.ajouts[k] || {}; b.ajouts[k][etat] = b.ajouts[k][etat] || [];
+    if (!phrasesPoste(k, etat).includes(ph)) b.ajouts[k][etat].push(ph);
+    if (((b.retraits[k] || {})[etat] || []).includes(ph)) b.retraits[k][etat] = b.retraits[k][etat].filter(x => x !== ph);
+    enregistrer(b); toast(`Phrase type ajoutée (${etat}) — valable pour toutes les affaires`);
   };
-  $("#xRap").onclick = () => exporterAvecAttente(() => exporterRapportDiagnostic(a), "Rapport");
+  lier("#nvPhr", () => { const ph = prompt(`Nouvelle phrase type pour « ${POSTES_DIAG.find(x => x[0] === k)[2]} » (état ${d.etat || "?"}) :`); if (ph) { ajoutBiblio(ph, d.etat); redessiner(); } });
+  lier("#selPhr", () => { const v = tp.value.slice(tp.selectionStart, tp.selectionEnd) || tp.value.slice(0, tp.selectionStart).split("\n").pop() + tp.value.slice(tp.selectionStart).split("\n")[0];
+    if (!v.trim()) return toast("Sélectionnez (surlignez) une phrase dans le texte du poste"); v.split("\n").forEach(l => l.trim() && ajoutBiblio(l, d.etat)); redessiner(); });
+  tous("[data-supphr]", b => b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const [e, i] = b.dataset.supphr.split("|"), ph = phrasesPoste(k, e)[+i];
+    if (!confirm(`Retirer cette phrase type de la bibliothèque (toutes les affaires) ?\n\n${ph}`)) return;
+    const bb = biblioDiag(); if (((bb.ajouts[k] || {})[e] || []).includes(ph)) bb.ajouts[k][e] = bb.ajouts[k][e].filter(x => x !== ph);
+    else { bb.retraits[k] = bb.retraits[k] || {}; (bb.retraits[k][e] = bb.retraits[k][e] || []).push(ph); }
+    enregistrer(bb); redessiner(); });
+  lier("#vider", () => { tp.value = ""; d.texte = ""; enregistrer(a); redessiner(); });
+  lier("#suivant", () => { const i = POSTES_DIAG.findIndex(x => x[0] === k); posteDiag = POSTES_DIAG[(i + 1) % POSTES_DIAG.length][0]; enregistrer(a); redessiner(); });
+  lier("#retPhP", () => { d.photo = null; enregistrer(a); redessiner(); });
+  lier("#ajPhP", async () => { const [f] = await choisirFichiers({accept: "image/*", multiple: false}); if (!f) return;
+    try { d.photo = await envoyerPhotoDiag(a, f, POSTES_DIAG.find(x => x[0] === k)[2]); enregistrer(a); redessiner(); } catch (e) { toast(e.message, 6000); } });
 }
 
 /* ---------------- PRO : plans d'exécution par lot */

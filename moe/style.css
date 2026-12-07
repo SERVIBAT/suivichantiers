@@ -393,3 +393,18 @@ details.lot-dqe[open] summary{border-bottom:1px solid var(--ligne)}
 @media (max-width:700px){.ligne[data-aff]{flex-wrap:wrap}.ligne[data-aff] .m-pastilles{display:none}}
 .num-dqe{background:var(--bleu);color:#fff;border-radius:4px;padding:1px 5px}
 .metre-apercu{font-family:Consolas,monospace;font-size:12px;margin-top:3px}
+/* diagnostic par poste (comme Dossier AAH) */
+.diag-grille{display:grid;grid-template-columns:340px 1fr;gap:14px;align-items:start}
+@media (max-width:900px){.diag-grille{grid-template-columns:1fr}}
+.liste-postes{max-height:75vh;overflow:auto}
+.rub-diag{background:var(--bleu);color:#fff;font-weight:700;font-size:12px;padding:6px 10px}
+.poste-diag{display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--ligne);cursor:pointer;font-size:13.5px}
+.poste-diag span:first-child{flex:1}.poste-diag:hover{background:#f3f6fa}.poste-diag.on{outline:2px solid var(--bleu);outline-offset:-2px}
+.etat-diag{font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;border:1px solid #d5dce5;min-width:62px;text-align:center}
+.ok-diag{width:14px;color:var(--vert)}
+.phrases-diag{max-height:300px;overflow:auto;border:1px solid var(--ligne);border-radius:8px;padding:6px;background:#fff}
+.phrase-diag{display:flex;gap:8px;align-items:flex-start;margin:0;padding:5px 4px;font-weight:400;color:var(--texte);cursor:pointer}
+.phrase-diag input{width:auto;margin-top:3px}.phrase-diag span:first-of-type{flex:1}.phrase-diag button{padding:2px 5px}
+.etat-titre{font-weight:700;font-size:12px;padding:3px 8px;border-radius:4px;margin:6px 0 2px}
+.piece-diag{gap:8px;flex-wrap:wrap}.titre-piece{max-width:200px;font-weight:700}
+.ph-diag{display:inline-flex;gap:4px;align-items:center}

@@ -260,18 +260,49 @@ async function docClausesCommunes(a) {
   for (const h of (BT.prescriptions || {})[LOT_CLAUSES] || []) { enf.push(titreW(h.titre, 2)); enf.push(...textesW(h.texte.join("\n"))); }
   return blobDocx(documentW(a, enf, "CCTP clauses communes"));
 }
+// image d'une photo OneDrive pour Word (taille maxi en pixels)
+async function imageW(chemin, maxL, maxH) {
+  const X = D(), b = await lireFichier(chemin), bmp = await createImageBitmap(b), k = Math.min(1, maxL / bmp.width, maxH / bmp.height);
+  return new X.ImageRun({type: "jpg", data: new Uint8Array(await b.arrayBuffer()), transformation: {width: Math.round(bmp.width * k), height: Math.round(bmp.height * k)}});
+}
+// rapport de rénovation : synthèse, diagnostic par poste (comme Dossier AAH), rapport photo (2 photos par pièce, 3 pièces par page)
 async function exporterRapportDiagnostic(a) {
-  const g = (a.avp || {}).diagnostic || {}, X = D();
+  const g = etatDiag(a), X = D();
   const enf = await pageDeGarde(a, "SYNTHÈSE, DIAGNOSTIC ET RAPPORT PHOTO", "Avant-projet — rénovation");
-  enf.push(titreW("1. Synthèse", 1), ...textesW(g.synthese || "—"), titreW("2. Diagnostic", 1), ...textesW(g.diagnostic || "—"), titreW("3. Rapport photo", 1));
-  let i = 0;
-  for (const p of g.photos || []) {
-    i++;
-    try {
-      const b = await lireFichier(p.chemin), bmp = await createImageBitmap(b), k = Math.min(1, 560 / bmp.width, 380 / bmp.height);
-      enf.push(new X.Paragraph({alignment: X.AlignmentType.CENTER, keepNext: true, children: [new X.ImageRun({type: "jpg", data: new Uint8Array(await b.arrayBuffer()), transformation: {width: Math.round(bmp.width * k), height: Math.round(bmp.height * k)}})]}));
-    } catch (e) { enf.push(para(`[photo ${p.nom} non disponible]`, {run: {italics: true}})); }
-    enf.push(para(`Photo ${i} — ${p.legende || p.nom}`, {p: {alignment: X.AlignmentType.CENTER, spacing: {after: 240}}, run: {italics: true, color: "647184"}}));
+  const bordT = {style: X.BorderStyle.SINGLE, size: 4, color: "C9D1DC"}, bords = {top: bordT, bottom: bordT, left: bordT, right: bordT};
+  const cellule = (enfants, {largeur, fond, gras} = {}) => new X.TableCell({borders: bords, width: {size: largeur, type: X.WidthType.DXA}, margins: {top: 60, bottom: 60, left: 90, right: 90},
+    shading: fond ? {type: X.ShadingType.CLEAR, color: "auto", fill: fond} : undefined, verticalAlign: X.VerticalAlign.CENTER,
+    children: typeof enfants === "string" ? [para(enfants, {run: {bold: !!gras, size: 19}})] : enfants});
+  enf.push(titreW("1. Synthèse", 1), ...textesW(g.synthese || "—"));
+  enf.push(titreW("2. Diagnostic", 1));
+  if (g.diagnostic) enf.push(...textesW(g.diagnostic));
+  const L = [2300, 1150, 4300, 1950], lignes = [new X.TableRow({tableHeader: true, children: ["Poste", "État", "Observations", "Photo"].map((t, i) => cellule(t, {largeur: L[i], fond: "17283F", gras: true}))})];
+  let rub = "";
+  for (const [k, r, lib] of POSTES_DIAG) {
+    const d = g.postes[k];
+    if (!d.texte && !d.etat && !d.photo) continue;
+    if (r !== rub) { rub = r; lignes.push(new X.TableRow({children: [new X.TableCell({borders: bords, columnSpan: 4, shading: {type: X.ShadingType.CLEAR, color: "auto", fill: "E8EFF9"}, children: [para(r, {run: {bold: true, size: 19, color: "17283F"}})]})]})); }
+    let ph = [para("—", {p: {alignment: X.AlignmentType.CENTER}})];
+    if (d.photo) try { ph = [new X.Paragraph({alignment: X.AlignmentType.CENTER, children: [await imageW(d.photo.chemin, 120, 100)]})]; } catch (e) { ph = [para("(photo non disponible)", {run: {italics: true, size: 16}})]; }
+    lignes.push(new X.TableRow({cantSplit: true, children: [cellule(lib, {largeur: L[0], gras: true}), cellule([para(d.etat || "—", {p: {alignment: X.AlignmentType.CENTER}, run: {bold: true, size: 19}})], {largeur: L[1], fond: (COUL_ETAT[d.etat] || "#FFFFFF").slice(1)}),
+      cellule(d.texte ? d.texte.split("\n").filter(x => x.trim()).map(x => para(x.trim(), {run: {size: 19}})) : [para("—")], {largeur: L[2]}), cellule(ph, {largeur: L[3]})]}));
+  }
+  if (lignes.length > 1) enf.push(new X.Table({width: {size: 9700, type: X.WidthType.DXA}, rows: lignes}));
+  else enf.push(para("Aucun poste renseigné.", {run: {italics: true}}));
+  const pieces = g.pieces.filter(p => p.photo1 || p.photo2);
+  if (pieces.length) {
+    enf.push(new X.Paragraph({pageBreakBefore: true, children: []}), titreW("3. Rapport photo", 1));
+    for (const [n, p] of pieces.entries()) {
+      if (n && n % 3 === 0) enf.push(new X.Paragraph({pageBreakBefore: true, children: []}));
+      enf.push(new X.Paragraph({keepNext: true, spacing: {before: 120, after: 60}, shading: {type: X.ShadingType.CLEAR, color: "auto", fill: "17283F"}, children: [new X.TextRun({text: (p.titre || "").toUpperCase(), bold: true, color: "FFFFFF", size: 21})]}));
+      const cases = [];
+      for (const ph of [p.photo1, p.photo2]) {
+        let c = [para("")];
+        if (ph) try { c = [new X.Paragraph({alignment: X.AlignmentType.CENTER, children: [await imageW(ph.chemin, 300, 215)]})]; } catch (e) { c = [para("(photo non disponible)", {run: {italics: true}})]; }
+        cases.push(new X.TableCell({borders: {top: {style: X.BorderStyle.NONE}, bottom: {style: X.BorderStyle.NONE}, left: {style: X.BorderStyle.NONE}, right: {style: X.BorderStyle.NONE}}, width: {size: 4850, type: X.WidthType.DXA}, children: c}));
+      }
+      enf.push(new X.Table({width: {size: 9700, type: X.WidthType.DXA}, rows: [new X.TableRow({cantSplit: true, children: cases})]}));
+    }
   }
   telecharger(await blobDocx(documentW(a, enf, "Diagnostic")), nomFichier(a, "Synthese diagnostic rapport photo") + ".docx");
 }
