@@ -264,15 +264,20 @@ function importerDossierAdmin(base, d, h = horodatage(), chantiers = []) {
   for (const c of ["entreprises", "pieces", "consultations", "operations", "suivis", "parametres"]) if (!Array.isArray(d[c])) d[c] = [];
   d.supprimes = d.supprimes || {};
   const bilan = {ajoutes: 0, maj: 0, gardes: 0, affaires: 0, consultations: []};
+  // empreinte de la fiche telle que DossierAdmin l'a écrite (sans les champs ajoutés ici)
+  const empreinte = rec => { const y = Object.assign({}, rec); delete y.affaire_id; delete y.import_le; delete y.import_sig; delete y.modifie_le;
+    const t = JSON.stringify(y); let h1 = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h1 ^= t.charCodeAt(i); h1 = Math.imul(h1, 16777619) >>> 0; } return t.length + "-" + h1.toString(36); };
+  /* Règle : si DossierAdmin a changé la fiche depuis la dernière reprise, c'est DossierAdmin qui l'emporte
+     (entreprises retenues, offres, devis, contrats…), même si elle a été touchée ici entre-temps.
+     Si DossierAdmin ne l'a pas changée, ce qui a été modifié ici est conservé. */
   const pose = (coll, rec) => {
     if (rec.id in d.supprimes) return;
-    const i = d[coll].findIndex(x => x.id === rec.id), ex = i >= 0 ? d[coll][i] : null;
-    if (ex && ex.import_le && (ex.modifie_le || "") > ex.import_le) { bilan.gardes++; return; }  // modifié depuis dans l'application : on garde
-    if (ex && ex.import_le) {  // identique à la dernière reprise : rien à faire
-      const sans = x => { const y = Object.assign({}, x); delete y.import_le; delete y.modifie_le; if (!rec.affaire_id) delete y.affaire_id; return JSON.stringify(y); };
-      if (sans(ex) === sans(rec)) { bilan.identiques = (bilan.identiques || 0) + 1; return; }
+    const i = d[coll].findIndex(x => x.id === rec.id), ex = i >= 0 ? d[coll][i] : null, sig = empreinte(rec);
+    if (ex && ex.import_le && ex.import_sig === sig) {
+      if ((ex.modifie_le || "") > ex.import_le) bilan.gardes++; else bilan.identiques = (bilan.identiques || 0) + 1;
+      return;
     }
-    const n = Object.assign({}, rec, {import_le: h, modifie_le: h});
+    const n = Object.assign({}, rec, {import_le: h, import_sig: sig, modifie_le: h});
     if (ex) { if (ex.affaire_id && !n.affaire_id) n.affaire_id = ex.affaire_id; d[coll][i] = n; bilan.maj++; } else { d[coll].push(n); bilan.ajoutes++; }
     if (coll === "consultations") bilan.consultations.push(n);
   };
@@ -292,7 +297,14 @@ function importerDossierAdmin(base, d, h = horodatage(), chantiers = []) {
   for (const e of base.entreprises || []) pose("entreprises", e);
   for (const p of base.documents || []) pose("pieces", p);
   const parMoe = id => id && d.affaires.find(a => a.id === id);
-  for (const c of base.consultations || []) { const a = parMoe(c.moe_affaire_id) || affairePour(c.nom, c.suivi_id); pose("consultations", Object.assign({}, c, {affaire_id: a ? a.id : ""})); }
+  for (const c of base.consultations || []) {
+    const a = parMoe(c.moe_affaire_id) || affairePour(c.nom, c.suivi_id);
+    pose("consultations", Object.assign({}, c, {affaire_id: a ? a.id : ""}));
+    // une consultation créée ici pour la même affaire, sans entreprise consultée, fait doublon : on la retire
+    if (a) for (const x of d.consultations.filter(x => x.affaire_id === a.id && !x.import_le && x.id !== c.id && !(x.lots || []).some(l => (l.entreprises || []).length))) {
+      d.consultations = d.consultations.filter(y => y !== x); d.supprimes[x.id] = h;
+    }
+  }
   for (const o of base.operations || []) {
     const cs = (base.consultations || []).find(c => c.operation_id === o.id);
     const a = (cs && parMoe(cs.moe_affaire_id)) || parChantier(o.suivi_id) || (cs && (parChantier(cs.suivi_id) || parNom(cs.nom))) || affairePour(o.nom, o.suivi_id);
@@ -330,11 +342,11 @@ async function repriseAutoDA(manuel) {
     const m = await graph("GET", `/me/drive/root:/${cheminGraph(dossierDA() + "/base.json")}`);
     if (!m.ok) { if (manuel) toast("base.json de DossierAdmin introuvable dans OneDrive (" + dossierDA() + ")", 6000); return null; }
     const meta = await m.json(), r = reglages();
-    if (!manuel && r.da_vu === meta.lastModifiedDateTime) return 0;
+    if (!manuel && r.da_vu2 === meta.lastModifiedDateTime) return 0;
     const b = await (await fetch(meta["@microsoft.graph.downloadUrl"], {cache: "no-store"})).json();
     const avant = new Map((data.consultations || []).map(c => [c.id, JSON.stringify((c.lots || []).map(l => retenuesLot(l)))]));
     const bilan = importerDossierAdmin(b, data, horodatage(), chantiersSC());
-    const r2 = reglages(); r2.da_vu = meta.lastModifiedDateTime; ecrireReglages(r2);
+    const r2 = reglages(); r2.da_vu2 = meta.lastModifiedDateTime; ecrireReglages(r2);
     const n = bilan.ajoutes + bilan.maj + bilan.affaires;
     if (n) {
       // consultations nouvelles ou dont les entreprises retenues ont changé : l'affaire passe en ACT
