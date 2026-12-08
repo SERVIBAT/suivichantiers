@@ -352,33 +352,39 @@ async function exporterDCE(a, versOneDrive, etat, pieces) {
   if (versOneDrive) { etat("Envoi dans OneDrive…"); await deposer(`${dossierAffaire(a)}/PRO-DCE/${racine} ${aujourdhui()}.zip`, zip, p => etat(`Envoi dans OneDrive ${Math.round(p * 100)} %`)); }
   etat(`Dossier créé : ${racine}.zip${versOneDrive ? " (et copie dans OneDrive)" : ""}`);
 }
-/* Fin du DCE → consultation dans DossierAdmin + fiche chantier dans SuiviChantiers.
-   Les pièces (CCTP, DPGF, plans ; pas le DQE chiffré) sont déposées directement dans
-   <DossierAdmin>/Consultations/<affaire>/Dossier de consultation/<catégorie>/, puis une demande
-   <DossierAdmin>/Depuis Maitre oeuvre/<affaire>.json : DossierAdmin crée la consultation à sa prochaine vérification. */
+/* Fin du DCE → consultation (onglet ACT) + fiche de suivi du chantier.
+   Les pièces (CCTP, DPGF, plans ; pas le DQE chiffré) sont rangées dans
+   <dossier des pièces>/Consultations/<affaire>/Dossier de consultation/<catégorie>/,
+   puis la consultation de l'affaire est créée ici (ou mise à jour : lots, estimations, pièces ;
+   les entreprises consultées et leurs offres ne sont pas touchées). */
 async function envoyerConsultationDA(a, etat, pieces) {
-  if (!compte) throw new Error("Connectez-vous à OneDrive pour envoyer la consultation");
+  if (!compte) throw new Error("Connectez-vous à OneDrive pour ranger les pièces de la consultation");
   pieces = pieces || await piecesDCE(a, etat);
   let ch = null, avert = "";
   try { ch = creerChantierSC(a); } catch (e) { avert = e.message; }
   const nomC = nomFichierDA(a.nom), base = `Consultations/${nomC}/Dossier de consultation`, liste = [];
-  const aEnvoyer = pieces.filter(p => !p.dqe);
-  for (const [i, p] of aEnvoyer.entries()) {
+  const aRanger = pieces.filter(p => !p.dqe);
+  for (const [i, p] of aRanger.entries()) {
     const rel = `${base}/${nomFichierDA(p.categorie)}/${p.nom}`;
-    etat(`Envoi à DossierAdmin ${i + 1}/${aEnvoyer.length} : ${p.nom}…`);
+    etat(`Rangement des pièces ${i + 1}/${aRanger.length} : ${p.nom}…`);
     await deposer(`${dossierDA()}/${rel}`, p.blob);
     liste.push({categorie: p.categorie, lot: p.lot, fichier: rel.replace(/\//g, "\\"), nom: p.nom});
   }
   const est = estimationsParLot(a);
-  const demande = {type: "consultation", version: 1, envoye_le: horodatage(), moe_affaire_id: a.id, nom: a.nom,
-    adresse: [a.adresse_projet, a.commune].filter(Boolean).join(" - "), client: a.client.nom || "", type_contrat: estReno(a) ? "ECM" : "CMI",
-    suivi_id: a.chantier_id || "", lots: Object.entries(est).sort((x, y) => ordreLot(x[0]) - ordreLot(y[0])).map(([lot, v]) => ({lot, estimation_ht: Math.round(v * 100) / 100})),
-    pieces: liste};
-  etat("Envoi de la demande à DossierAdmin…");
-  await deposer(`${dossierDA()}/Depuis Maitre oeuvre/${nomC} - ${a.id}.json`, new Blob([JSON.stringify(demande, null, 1)], {type: "application/json"}));
+  const c = consultationsDe(a)[0] || nouvelleConsultation(a);
+  for (const [lot, v] of Object.entries(est)) {
+    const x = Math.round(v * 100) / 100, l = c.lots.find(y => y.lot === lot);
+    if (l) l.estimation_ht = x; else c.lots.push({lot, entreprises: [], retenue: "", retenues: [], estimation_ht: x});
+  }
+  c.lots.sort((x, y) => ordreLot(x.lot) - ordreLot(y.lot));
+  const parFichier = new Map((c.pieces || []).map(p => [p.fichier, p]));
+  for (const p of liste) parFichier.set(p.fichier, p);
+  c.pieces = [...parFichier.values()];
+  c.suivi_id = a.chantier_id || c.suivi_id || "";
+  c.type_contrat = c.type_contrat || (estReno(a) ? "ECM" : "CMI");
   a.pro.consultation_le = aujourdhui();
   a.statuts = a.statuts || {}; if (a.statuts.pro !== "fait") a.statuts.pro = "fait"; if (!a.statuts.act) a.statuts.act = "cours";
-  enregistrer(a);
-  etat(`Consultation envoyée à DossierAdmin (${liste.length} pièces, ${demande.lots.length} lots)${ch ? ` · fiche chantier « ${ch.nom} » dans SuiviChantiers` : ""}.`);
-  return {pieces: liste.length, lots: demande.lots.length, chantier: ch, avert};
+  enregistrer(a, c);
+  etat(`Consultation prête dans ACT (${liste.length} pièces, ${c.lots.length} lots)${ch ? ` · fiche de suivi « ${ch.nom} »` : ""}.`);
+  return {pieces: liste.length, lots: c.lots.length, chantier: ch, avert};
 }

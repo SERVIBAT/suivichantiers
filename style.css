@@ -306,3 +306,12 @@ img.sans{visibility:hidden}
 .rel-ent:last-child{border-bottom:0}
 .rel-tete{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:10px 16px 4px;background:#f8fafc}
 .rel-ent .ligne{padding-left:28px;border-bottom:0;min-height:44px}
+
+/* ---------------------------------------------------------------- affiché dans Maître d'œuvre */
+body.integre #menu, body.integre #voile, body.integre #btnMenu{display:none !important}
+body.integre #principal{margin-left:0}
+body.integre #barre{padding:8px 16px;min-height:52px}
+body.integre #synchroMobile{display:inline}
+body.integre .onglets{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;scrollbar-width:none;padding-bottom:2px}
+body.integre .onglets a{flex:none;padding:7px 13px;border-radius:20px;background:#fff;color:var(--texte);text-decoration:none;font-size:13.5px;border:1px solid var(--ligne)}
+body.integre .onglets a.actif{background:var(--bleu);color:#fff;border-color:var(--bleu)}

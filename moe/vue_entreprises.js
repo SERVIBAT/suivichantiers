@@ -19,13 +19,20 @@ function vueEntreprises() {
   entete("Entreprises", `<a href="#/">Accueil</a> › Entreprises`, `<a class="btn" href="#/entreprise/nouvelle">${ico("plus")}<span class="txt-l">Nouvelle entreprise</span></a>`);
   const toutes = [...(data.entreprises || [])].sort((a, b) => (a.nom || "").localeCompare(b.nom || ""));
   const eng = entreprisesEngagees();
-  const aRelancer = toutes.filter(e => eng.has(e.id) && !etatPapiers(e.id).ok);
+  const aRelancer = toutes.filter(e => (rappelsTous || eng.has(e.id)) && !etatPapiers(e.id).ok);
   let h = "";
-  if (!toutes.length) h += `<div class="info">Aucune entreprise. Les entreprises de DossierAdmin se reprennent dans <a href="#/reglages">Réglages › Reprendre les données de DossierAdmin</a>.</div>`;
-  if (aRelancer.length) h += `<div class="carte"><div class="carte-tete"><b>Papiers à demander</b><span class="sous">entreprises engagées sur une affaire</span></div>
-    ${aRelancer.map(e => { const p = etatPapiers(e.id); return `<div class="ligne" data-ent="${e.id}"><div class="corps"><div class="titre">${esc(e.nom)}</div>
+  if (!toutes.length) h += `<div class="info">Aucune entreprise : « Nouvelle entreprise », ou « Ranger des documents » pour créer les fiches depuis leurs Kbis.</div>`;
+  h += `<div class="carte"><div class="carte-tete"><b style="flex:1">Rappels : pièces expirées ou manquantes</b>
+      <div class="seg"><button data-rt="0" class="${rappelsTous ? "" : "on"}">Engagées sur une affaire</button><button data-rt="1" class="${rappelsTous ? "on" : ""}">Toutes</button></div></div>
+    ${aRelancer.map(e => { const p = etatPapiers(e.id), r = suiviDemandes(e);
+      return `<div class="ligne" data-ent="${e.id}"><div class="corps"><div class="titre">${esc(e.nom)}</div>
       <div class="sous">${esc(piecesADemander(e.id).map(b => courtType(b.type) + " : " + ST_P[b.st][0].toLowerCase()).join(" · "))}</div></div>
-      <span class="pastille ${p.classe}">${esc(p.texte)}</span>${e.contact_email ? `<button class="btn sec petit" data-mailp="${e.id}">${ico("mail")} Demander</button>` : ""}</div>`; }).join("")}</div>`;
+      <span class="pastille ${p.classe}">${esc(p.texte)}</span><span class="pastille ${r[1]}">${esc(r[0])}</span>
+      ${e.contact_email ? `<button class="btn sec petit" data-mailp="${e.id}">${ico("mail")} Demander</button>` : `<span class="sous">pas d'e-mail</span>`}</div>`; }).join("")
+      || `<div class="vide">Aucune pièce expirée ou manquante${rappelsTous ? "" : " pour les entreprises engagées"}.</div>`}
+    <div class="ajout"><button class="btn sec petit" id="tousMails" ${aRelancer.some(e => e.contact_email) ? "" : "disabled"}>${ico("mail")} Préparer tous les mails</button>
+      <button class="btn sec petit" id="rangerDocs">${ico("ia")} Ranger des documents (lus par Claude)</button>
+      <button class="btn sec petit" id="verifReg">Vérifier toutes au registre</button></div></div>`;
   h += `<div class="barre-outils" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px"><input id="fQ" placeholder="Rechercher (nom, SIREN, contact)" value="${esc(filtreEnt.q)}" style="flex:2;min-width:180px">
     <select id="fCat" style="flex:1;min-width:150px"><option value="">Tous les corps de métier</option>${toutesCategories().map(c => `<option ${filtreEnt.cat === c ? "selected" : ""} value="${esc(c)}">${esc(libLot(c))}</option>`).join("")}</select>
     <label class="case" style="margin:0;border:0;padding:8px 4px"><input type="checkbox" id="fAl" ${filtreEnt.alerte ? "checked" : ""}> Papiers pas à jour</label></div>
@@ -47,6 +54,34 @@ function vueEntreprises() {
   lier("#fAl", () => { filtreEnt.alerte = $("#fAl").checked; remplir(); }, "onchange");
   tous("[data-ent]", e => e.onclick = () => allerA("#/entreprise/" + e.dataset.ent));
   tous("[data-mailp]", b => b.onclick = ev => { ev.stopPropagation(); mailPapiers(b.dataset.mailp); });
+  tous("[data-rt]", b => b.onclick = () => { rappelsTous = b.dataset.rt === "1"; vueEntreprises(); });
+  lier("#tousMails", () => tousLesMails(aRelancer.filter(e => e.contact_email)));
+  lier("#rangerDocs", rangerDocuments);
+  lier("#verifReg", () => verifierRegistreTous(true));
+}
+let rappelsTous = false;
+// où en est la demande de pièces d'une entreprise : [texte, couleur]
+function suiviDemandes(e) {
+  const j = (e.journal_relances || []).filter(r => r.date && joursEntre(r.date, aujourdhui()) <= 90);
+  if (!j.length) return ["Pas encore demandé", "p-gris"];
+  const der = j.map(r => r.date).sort().pop(), age = joursEntre(der, aujourdhui());
+  if (age < 7) return ["Demandé le " + fr(der), "p-bleu"];
+  if (j.length >= 3) return [`À appeler (${j.length} demandes)`, "p-rouge"];
+  return [`À relancer (demandé le ${fr(der)})`, "p-orange"];
+}
+// un mail par entreprise, à la suite
+function tousLesMails(liste) {
+  const faits = new Set();
+  const dessiner = () => {
+    ouvrirFeuille(`<h3 style="margin-top:0">Demandes de pièces — ${liste.length} entreprise${liste.length > 1 ? "s" : ""}</h3>
+      <div class="info">Chaque bouton ouvre le mail prêt dans votre messagerie : relisez, puis Envoyer. Revenez ici pour le suivant.</div>
+      <div class="carte">${liste.map(e => `<div class="ligne"><div class="corps"><b>${esc(e.nom)}</b><div class="sous">${esc(e.contact_email)} · ${esc(piecesADemander(e.id).map(b => courtType(b.type)).join(", "))}</div></div>
+        ${faits.has(e.id) ? `<span class="pastille p-vert">mail ouvert</span>` : ""}<button class="btn ${faits.has(e.id) ? "sec" : ""} petit" data-m1="${e.id}">${ico("mail")} Écrire</button></div>`).join("")}</div>
+      <div class="btns"><button class="btn sec" id="fermer">Fermer</button></div>`, true);
+    tous("[data-m1]", b => b.onclick = () => { faits.add(b.dataset.m1); mailPapiers(b.dataset.m1); setTimeout(dessiner, 400); });
+    lier("#fermer", () => fermerFeuille());
+  };
+  dessiner();
 }
 
 /* ---------------- fiche d'une entreprise */
@@ -138,7 +173,11 @@ async function ajouterPiece(e, type, lire) {
   }
   const dd = await demanderDates(type, lu ? dateIso(lu.date_doc) : "", lu ? dateIso(lu.fin_validite) : "");
   if (!dd) return;
-  try {
+  try { await rangerPiece(e, f, type, dd, infos); rendre(); } catch (err) { toast(err.message, 6000); }
+}
+// range le fichier f comme pièce « type » de l'entreprise e ; dd = {date_doc, fin}
+async function rangerPiece(e, f, type, dd, infos = {}) {
+  {
     const court = courtType(type), date = dd.date_doc || aujourdhui();
     const rel = await deposerDA(f, `${nomFichierDA(e.nom)}/${nomFichierDA(court)}`, `${date} - ${court} - ${e.nom}`);
     for (const a of piecesDe(e.id, type)) { a.actif = false; a.archive_le = aujourdhui(); a.modifie_le = horodatage(); }
@@ -146,8 +185,63 @@ async function ajouterPiece(e, type, lire) {
       ajoute_le: aujourdhui(), actif: true, infos: Object.assign(infos, dd.fin ? {} : {fin_calculee: true})};
     (data.pieces = data.pieces || []).push(d);
     if (type === "decennale" && (infos.assureur || infos.police)) e.decennale_contrat = Object.assign(e.decennale_contrat || {}, {assureur: infos.assureur || "", police: infos.police || "", debut: fr(dd.date_doc), fin: fr(d.fin_validite)});
-    enregistrer(d, e, ...piecesDe(e.id, type, true)); rendre();
-  } catch (err) { toast(err.message, 6000); }
+    enregistrer(d, e, ...piecesDe(e.id, type, true));
+    return d;
+  }
+}
+/* « Ranger des documents » : plusieurs PDF ou photos d'un coup. Claude reconnaît le type de pièce,
+   l'entreprise (SIREN ou nom) et les dates ; vous vérifiez puis rangez. */
+async function rangerDocuments() {
+  const fs = await choisirFichiers({accept: ".pdf,image/*", multiple: true});
+  if (!fs.length) return;
+  const sirenDe = t => String(t || "").replace(/\D/g, "").slice(0, 9);
+  const lignes = [];
+  for (const [i, f] of fs.entries()) {
+    toast(`Lecture par Claude ${i + 1}/${fs.length} : ${f.name}…`, 120000);
+    let lu = {};
+    try { lu = await lireAvecClaude(f, CONSIGNE_PIECE) || {}; } catch (err) { lu = {erreur: err.message}; if (/clé API/i.test(err.message)) { toast(err.message, 6000); return; } }
+    const sir = sirenDe(lu.siren);
+    const e = (data.entreprises || []).find(x => sir.length === 9 && sirenDe(x.siren) === sir)
+      || (lu.entreprise && (data.entreprises || []).find(x => normT(x.nom) && (normT(x.nom) === normT(lu.entreprise) || normT(lu.entreprise).includes(normT(x.nom)))));
+    lignes.push({f, lu, eid: e ? e.id : (lu.entreprise ? "+" : ""), type: TYPES_P[lu.type] ? lu.type : "", date_doc: dateIso(lu.date_doc), fin: dateIso(lu.fin_validite), ok: true});
+  }
+  toast(`${fs.length} document(s) lu(s) : vérifiez puis rangez`, 3000);
+  const ents = [...(data.entreprises || [])].sort((a, b) => (a.nom || "").localeCompare(b.nom || ""));
+  ouvrirFeuille(`<h3 style="margin-top:0">Ranger ${lignes.length} document${lignes.length > 1 ? "s" : ""}</h3>
+    <div class="info">Vérifiez l'entreprise, le type et les dates de chaque document. Fin vide : calculée (Kbis 3 mois, attestations 6 mois, assurances 1 an). L'ancienne version passe dans les archives de l'entreprise.</div>
+    <div class="defile"><table class="tableau"><thead><tr><th></th><th>Document</th><th>Entreprise</th><th>Type</th><th>Date</th><th>Fin</th></tr></thead><tbody>
+    ${lignes.map((l, i) => `<tr><td><input type="checkbox" data-rok="${i}" checked style="width:auto"></td>
+      <td style="min-width:140px"><b>${esc(court(l.f.name, 40))}</b>${l.lu.erreur ? `<div class="sous" style="color:var(--rouge)">non lu : ${esc(l.lu.erreur)}</div>` : l.lu.entreprise ? `<div class="sous">lu : ${esc(l.lu.entreprise)}${l.lu.siren ? " · " + esc(l.lu.siren) : ""}</div>` : ""}</td>
+      <td><select data-rent="${i}" style="min-width:170px"><option value="">— choisir —</option>${l.lu.entreprise ? `<option value="+" ${l.eid === "+" ? "selected" : ""}>+ Créer « ${esc(l.lu.entreprise)} »</option>` : ""}
+        ${ents.map(e => `<option value="${e.id}" ${l.eid === e.id ? "selected" : ""}>${esc(e.nom)}</option>`).join("")}</select></td>
+      <td><select data-rty="${i}"><option value="">— type —</option>${ORDRE_P.map(t => `<option value="${t}" ${l.type === t ? "selected" : ""}>${esc(courtType(t))}</option>`).join("")}<option value="?">Autre…</option></select></td>
+      <td><input type="date" data-rdd="${i}" value="${esc(l.date_doc)}"></td><td><input type="date" data-rfin="${i}" value="${esc(l.fin)}"></td></tr>`).join("")}</tbody></table></div>
+    <div class="btns"><button class="btn" id="rOk">Ranger les documents cochés</button><button class="btn sec" id="rAn">Annuler</button></div>`, true);
+  lier("#rAn", () => fermerFeuille());
+  tous("[data-rty]", sel => sel.onchange = () => { if (sel.value !== "?") return; const t = prompt("Nom de la pièce (ex. Qualibat, Attestation RGE)"); if (t && t.trim()) { const o = document.createElement("option"); o.value = o.textContent = t.trim(); sel.appendChild(o); sel.value = t.trim(); } else sel.value = ""; });
+  lier("#rOk", async () => {
+    for (const [i, l] of lignes.entries()) {
+      l.ok = $(`[data-rok="${i}"]`).checked; l.eid = $(`[data-rent="${i}"]`).value; l.type = $(`[data-rty="${i}"]`).value;
+      l.date_doc = $(`[data-rdd="${i}"]`).value; l.fin = $(`[data-rfin="${i}"]`).value;
+      if (l.ok && (!l.eid || !l.type || l.type === "?")) return toast(`${l.f.name} : choisissez l'entreprise et le type`, 5000);
+    }
+    $("#rOk").disabled = true; edition = true;
+    let n = 0;
+    try {
+      for (const l of lignes.filter(x => x.ok)) {
+        let e = ent(l.eid);
+        if (l.eid === "+") {
+          e = (data.entreprises || []).find(x => normT(x.nom) === normT(l.lu.entreprise));
+          if (!e) { e = Object.assign(nouvelleEntreprise(), {nom: String(l.lu.entreprise).trim(), siren: sirenDe(l.lu.siren)}); (data.entreprises = data.entreprises || []).push(e); enregistrer(e); }
+        }
+        const infos = {lu_par: "claude"}; if (l.lu.assureur) infos.assureur = l.lu.assureur; if (l.lu.police) infos.police = l.lu.police;
+        if (!l.fin) infos.fin_calculee = true;
+        await rangerPiece(e, l.f, l.type, {date_doc: l.date_doc, fin: l.fin}, infos); n++;
+      }
+      toast(`${n} document(s) rangé(s)`, 4000);
+    } catch (err) { toast(err.message, 7000); }
+    finally { edition = false; fermerFeuille(); }
+  });
 }
 function demanderDates(type, dateDoc = "", fin = "") {
   return new Promise(ok => {
@@ -167,25 +261,58 @@ async function datesPiece(d) {
 }
 // fiche du registre national (API publique recherche-entreprises)
 async function registre(e) {
-  const siren = String(e.siren || "").replace(/\D/g, "");
-  const q = siren.length === 9 ? siren : e.nom;
-  if (!q) return toast("Indiquez le SIREN ou le nom");
+  if (!String(e.siren || "").replace(/\D/g, "") && !e.nom) return toast("Indiquez le SIREN ou le nom");
   try {
     toast("Interrogation du registre…", 20000);
+    if (!(await registreMaj(e))) return toast("Introuvable au registre", 4000);
+    enregistrer(e); toast("Fiche du registre mise à jour"); rendre();
+  } catch (err) { toast("Registre inaccessible : " + err.message, 5000); }
+}
+// met à jour e.registre depuis l'API publique ; renvoie false si introuvable (lève une erreur si le registre ne répond pas)
+async function registreMaj(e) {
+  const siren = String(e.siren || "").replace(/\D/g, "");
+  const q = siren.length === 9 ? siren : e.nom;
+  {
     const r = await fetch("https://recherche-entreprises.api.gouv.fr/search?q=" + encodeURIComponent(q) + "&per_page=5");
+    if (!r.ok) throw new Error("registre : erreur " + r.status);
     const j = await r.json(), res = (j.results || []).find(x => !siren || x.siren === siren) || (j.results || [])[0];
-    if (!res) return toast("Introuvable au registre", 4000);
+    if (!res) return false;
     const s = res.siege || {}, fiche = {nom: res.nom_raison_sociale || res.nom_complet, nom_complet: res.nom_complet, forme: res.nature_juridique, adresse: s.adresse || "",
       etat: res.etat_administratif === "A" ? "active" : "fermee", dirigeants: (res.dirigeants || []).map(d => `${[d.prenoms, d.nom].filter(Boolean).join(" ") || d.denomination || ""} (${d.qualite || ""})`),
-      activite: res.activite_principale, siret: s.siret, date_creation: res.date_creation, date_fermeture: res.date_fermeture || null};
+      activite: res.activite_principale, siret: s.siret, date_creation: res.date_creation, date_fermeture: res.date_fermeture || null, src: "moe"};
     const ancien = (e.registre || {}).fiche || {}, chg = [];
-    if (ancien.nom && ancien.adresse && ancien.adresse !== fiche.adresse) chg.push("adresse");
-    if (ancien.nom && JSON.stringify(ancien.dirigeants) !== JSON.stringify(fiche.dirigeants)) chg.push("dirigeants");
+    // comparaison seulement avec une fiche lue de la même façon (pas avec l'ancien format de DossierAdmin)
+    if (ancien.src === "moe" && ancien.adresse && ancien.adresse !== fiche.adresse) chg.push("adresse");
+    if (ancien.src === "moe" && JSON.stringify(ancien.dirigeants) !== JSON.stringify(fiche.dirigeants)) chg.push("dirigeants");
     e.registre = Object.assign(e.registre || {}, {fiche, verifie_le: aujourdhui(), lien: "https://annuaire-entreprises.data.gouv.fr/entreprise/" + res.siren,
       alerte: fiche.etat !== "active" ? "Entreprise FERMÉE au registre" : chg.length ? "Changement au registre (" + chg.join(", ") + ") : demander un Kbis récent" : null});
     if (!e.siren) e.siren = res.siren;
     if (!e.adresse) e.adresse = fiche.adresse;
     if (!e.siret) e.siret = fiche.siret || "";
-    enregistrer(e); toast("Fiche du registre mise à jour"); rendre();
-  } catch (err) { toast("Registre inaccessible : " + err.message, 5000); }
+    return true;
+  }
+}
+// vérification au registre de toutes les entreprises (bouton, et automatiquement une fois par mois)
+let verifRegEnCours = false;
+async function verifierRegistreTous(manuel) {
+  if (verifRegEnCours || !navigator.onLine) return;
+  const r = reglages();
+  if (!manuel && r.registre_le && joursEntre(r.registre_le, aujourdhui()) < 30) return;
+  const liste = (data.entreprises || []).filter(e => String(e.siren || "").replace(/\D/g, "").length === 9
+    && (manuel || !(e.registre || {}).verifie_le || joursEntre((e.registre || {}).verifie_le, aujourdhui()) >= 28));
+  verifRegEnCours = true;
+  const alertes = []; let n = 0, err = 0;
+  try {
+    for (const e of liste) {
+      if (manuel) toast(`Registre : ${++n}/${liste.length} — ${e.nom}`, 20000);
+      const avant = (e.registre || {}).alerte;
+      try { if (await registreMaj(e)) { enregistrer(e); if (e.registre.alerte && e.registre.alerte !== avant) alertes.push(`${e.nom} : ${e.registre.alerte}`); } }
+      catch (x) { if (++err >= 3) break; }
+      await new Promise(ok => setTimeout(ok, 350));
+    }
+    if (err < 3) { const r2 = reglages(); r2.registre_le = aujourdhui(); ecrireReglages(r2); }
+  } finally { verifRegEnCours = false; }
+  if (alertes.length) toast("Registre — " + alertes.join(" · "), 12000);
+  else if (manuel) toast(err >= 3 ? "Registre inaccessible pour le moment" : `Registre vérifié : ${liste.length} entreprise(s), aucun changement`, 6000);
+  rafraichir();
 }

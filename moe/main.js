@@ -4,7 +4,7 @@ $("#btnMenu").innerHTML = ico("menu", "g");
 $("#btnMenu").onclick = () => document.body.classList.toggle("menu-ouvert");
 $("#voile").onclick = () => document.body.classList.remove("menu-ouvert");
 $("#lienReglages").innerHTML = ico("reglages") + " Réglages";
-window.addEventListener("hashchange", rendre);
+window.addEventListener("hashchange", () => { $("#feuille").classList.remove("ouverte"); rendre(); });
 window.addEventListener("online", () => programmerSynchro(500));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) programmerSynchro(300); });
 (async function demarrer() {
@@ -14,6 +14,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) prog
   rendre(); afficherSynchro();
   if (compte) await synchroniser();
   sauvegardeHebdo();
-  // entreprises retenues dans DossierAdmin : relecture régulière tant que l'application est ouverte
-  setInterval(() => { if (!document.hidden) repriseAutoDA(); }, 120e3);
+  majAnnuaireSC();
+  // dernière reprise de l'ancien DossierAdmin (une seule fois, voir admin.js)
+  setTimeout(() => repriseAutoDA(), 4000);
+  // vérification des entreprises au registre : une fois par mois, en arrière-plan
+  setTimeout(() => verifierRegistreTous(false), 30000);
 })();

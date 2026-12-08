@@ -332,9 +332,11 @@ function importerDossierAdmin(base, d, h = horodatage(), chantiers = []) {
   pose("parametres", p);
   return bilan;
 }
-// relecture automatique de base.json de DossierAdmin (entreprises retenues, devis, contrats → ACT et DET)
+/* DossierAdmin est archivé : tout se fait dans Maître d'œuvre. Son base.json est relu UNE dernière fois
+   automatiquement (ce qui y a été saisi avant l'archivage), puis plus jamais sauf avec le bouton des Réglages. */
 let repriseDAen = false, repriseDAder = 0;
 async function repriseAutoDA(manuel) {
+  if (!manuel && reglages().da_archive) return null;
   if (repriseDAen || !compte || !navigator.onLine) { if (manuel && !compte) toast("Connectez-vous d'abord à OneDrive"); return null; }
   if (!manuel && Date.now() - repriseDAder < 90e3) return null;
   repriseDAen = true; repriseDAder = Date.now();
@@ -342,11 +344,11 @@ async function repriseAutoDA(manuel) {
     const m = await graph("GET", `/me/drive/root:/${cheminGraph(dossierDA() + "/base.json")}`);
     if (!m.ok) { if (manuel) toast("base.json de DossierAdmin introuvable dans OneDrive (" + dossierDA() + ")", 6000); return null; }
     const meta = await m.json(), r = reglages();
-    if (!manuel && r.da_vu2 === meta.lastModifiedDateTime) return 0;
+    if (!manuel && r.da_vu2 === meta.lastModifiedDateTime) { r.da_archive = horodatage(); ecrireReglages(r); return 0; }
     const b = await (await fetch(meta["@microsoft.graph.downloadUrl"], {cache: "no-store"})).json();
     const avant = new Map((data.consultations || []).map(c => [c.id, JSON.stringify((c.lots || []).map(l => retenuesLot(l)))]));
     const bilan = importerDossierAdmin(b, data, horodatage(), chantiersSC());
-    const r2 = reglages(); r2.da_vu2 = meta.lastModifiedDateTime; ecrireReglages(r2);
+    const r2 = reglages(); r2.da_vu2 = meta.lastModifiedDateTime; if (!manuel) r2.da_archive = horodatage(); ecrireReglages(r2);
     const n = bilan.ajoutes + bilan.maj + bilan.affaires;
     if (n) {
       // consultations nouvelles ou dont les entreprises retenues ont changé : l'affaire passe en ACT

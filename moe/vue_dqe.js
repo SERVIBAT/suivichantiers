@@ -452,7 +452,7 @@ function brancherPlansPRO(a) {
 }
 function vueExportDCE(a, tot) {
   const pl = a.pro.plans || {}, est = estimationsParLot(a), cs = consultationsDe(a), ch = chantiersSC().find(c => c.id === a.chantier_id);
-  const csDA = cs.filter(c => c.import_le), lotsAtt = csDA.reduce((n, c) => n + c.lots.filter(l => retenuesLot(l).length).length, 0), lotsTot = csDA.reduce((n, c) => n + c.lots.length, 0);
+  const csDA = cs, lotsAtt = csDA.reduce((n, c) => n + c.lots.filter(l => retenuesLot(l).length).length, 0), lotsTot = csDA.reduce((n, c) => n + c.lots.length, 0);
   return `<div class="carte pad"><h3 style="margin-top:0">Dossier de consultation des entreprises</h3>
     <p>Un seul dossier ZIP contenant :</p>
     <ul class="liste-dce"><li><b>DQE</b> complet en Excel (${Object.keys(tot.lots).length} lots, ${euros(tot.ht, 2)} HT)</li>
@@ -460,24 +460,24 @@ function vueExportDCE(a, tot) {
     <li><b>DPGF</b> en Excel pour chaque lot (quantités, prix à remplir par l'entreprise)</li>
     <li><b>Plans</b> : généraux + plans d'exécution de chaque lot (${Object.values(pl).reduce((n, x) => n + x.length, 0)} fichier(s))</li></ul>
     <label class="case" style="border:0;padding-left:0"><input type="checkbox" id="dOne" checked> Ranger aussi le dossier dans OneDrive (${esc(dossierAffaire(a))}/PRO-DCE)</label>
-    <label class="case" style="border:0;padding-left:0"><input type="checkbox" id="dDA" checked> <span><b>Fin du DCE : envoyer en consultation dans DossierAdmin</b> et créer la fiche chantier dans SuiviChantiers</span></label>
-    <div class="btns"><button class="btn orange" id="goDCE">${ico("zip")} Créer le dossier DCE</button><button class="btn sec" id="goDA">${ico("act")} Envoyer seulement à DossierAdmin</button></div>
+    <label class="case" style="border:0;padding-left:0"><input type="checkbox" id="dDA" checked> <span><b>Fin du DCE : créer la consultation</b> (onglet ACT) et la fiche de suivi du chantier</span></label>
+    <div class="btns"><button class="btn orange" id="goDCE">${ico("zip")} Créer le dossier DCE</button><button class="btn sec" id="goDA">${ico("act")} Créer seulement la consultation</button></div>
     ${a.pro.export_le ? `<div class="sous">Dernier dossier créé le ${fr(a.pro.export_le)}.</div>` : ""}<div id="dceEtat" class="sous"></div></div>
-    <div class="carte pad"><h3 style="margin-top:0">Consultation dans DossierAdmin</h3>
+    <div class="carte pad"><h3 style="margin-top:0">Consultation des entreprises</h3>
     <div class="sous">CCTP, DPGF et plans sont rangés dans <b>${esc(dossierDA())}/Consultations/${esc(nomFichierDA(a.nom))}</b> (le DQE chiffré n'est pas envoyé aux entreprises). Les lots arrivent avec leur estimation HT (${Object.keys(est).length} lots, ${euros(somme(Object.values(est)), 2)} HT).
-    DossierAdmin crée la consultation dans la minute s'il est ouvert, sinon à sa prochaine ouverture. Quand vous retenez les entreprises dans DossierAdmin, elles reviennent automatiquement ici (ACT).</div>
+    La consultation se gère ensuite dans ACT : entreprises consultées, envoi du dossier, offres, entreprises retenues, contrats.</div>
     <table class="tableau infos" style="margin-top:10px">
-    <tr><td>Envoi à DossierAdmin</td><td>${a.pro.consultation_le ? "le " + fr(a.pro.consultation_le) : "pas encore envoyé"}</td></tr>
-    <tr><td>Consultation reçue en retour</td><td>${csDA.length ? `${csDA.map(c => esc(c.nom)).join(", ")} · ${lotsAtt}/${lotsTot} lot(s) attribué(s) <a href="#/act">voir dans ACT</a>` : "pas encore (DossierAdmin doit être ouvert sur le PC)"}</td></tr>
-    <tr><td>Fiche chantier</td><td>${ch ? `<a href="${racineSC()}#/c/${ch.id}/">${esc(ch.nom)}</a>` : a.chantier_id ? "créée (synchronisation en attente)" : "créée à l'envoi"}</td></tr></table>
-    <div class="btns"><button class="btn sec petit" id="relireDA">Relire DossierAdmin maintenant</button></div></div>`;
+    <tr><td>Consultation créée</td><td>${a.pro.consultation_le ? "le " + fr(a.pro.consultation_le) : "pas encore"}</td></tr>
+    <tr><td>Lots attribués</td><td>${csDA.length ? `${lotsAtt}/${lotsTot} lot(s) <a href="#/act">voir dans ACT</a>` : "—"}</td></tr>
+    <tr><td>Fiche chantier</td><td>${ch ? `<a href="#/chantier">${esc(ch.nom)}</a>` : a.chantier_id ? "créée (synchronisation en attente)" : "créée à l'envoi"}</td></tr></table>
+    </div>`;
 }
 function brancherExportDCE(a) {
   const etat = t => { const e = $("#dceEtat"); if (e) e.textContent = t; };
   const bouts = on => ["#goDCE", "#goDA"].forEach(k => { const b = $(k); if (b) b.disabled = !on; });
   const versDA = async pieces => {
     const r = await envoyerConsultationDA(a, etat, pieces);
-    toast(`Consultation envoyée à DossierAdmin : ${r.pieces} pièces, ${r.lots} lots${r.chantier ? " · fiche chantier créée" : ""}`, 7000);
+    toast(`Consultation prête dans ACT : ${r.pieces} pièces, ${r.lots} lots${r.chantier ? " · fiche de suivi créée" : ""}`, 7000);
     if (r.avert) toast("Fiche chantier non créée : " + r.avert, 7000);
   };
   $("#goDCE").onclick = async () => {
@@ -492,11 +492,10 @@ function brancherExportDCE(a) {
     finally { bouts(true); }
   };
   $("#goDA").onclick = async () => {
-    if (a.pro.consultation_le && !confirm(`La consultation a déjà été envoyée le ${fr(a.pro.consultation_le)}.\nRenvoyer les pièces ? (DossierAdmin met à jour la même consultation, sans toucher aux entreprises ni aux offres)`)) return;
+    if (a.pro.consultation_le && !confirm(`La consultation a déjà été créée le ${fr(a.pro.consultation_le)}.\nMettre à jour ses pièces et ses lots ? (les entreprises consultées et leurs offres ne sont pas touchées)`)) return;
     bouts(false); edition = true;
     try { await versDA(); edition = false; vueDQE("pro"); }
     catch (e) { console.error(e); toast("Envoi : " + e.message, 8000); etat(e.message); edition = false; }
     finally { bouts(true); }
   };
-  lier("#relireDA", async () => { const n = await repriseAutoDA(true); if (n !== null) vueDQE("pro"); });
 }

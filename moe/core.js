@@ -64,6 +64,7 @@ const ICO = {
   pro: '<path d="M3 6h7l2 2h9v12H3z"/><path d="M9 14h6"/>',
   act: '<path d="M7 3h10v18H7z"/><path d="M10 8h4M10 12h4M10 16h2"/><path d="M4 7v12"/>',
   det: '<path d="M2 20h20M5 20V9l7-5 7 5v11"/><path d="M10 20v-6h4v6"/>',
+  chantier: '<path d="M3 20h18"/><path d="M5 20l4-12h6l4 12"/><path d="M8 13h8M10 8V4h4v4"/>',
   reglages: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
   base: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', menu: '<path d="M4 6h16M4 12h16M4 18h16"/>', retour: '<path d="M15 5l-7 7 7 7"/>',
@@ -100,6 +101,7 @@ function enregistrer(...fiches) {
   const h = horodatage();
   for (const f of fiches) if (f) f.modifie_le = h;
   versionLocale++; ecrireLocal(); localStorage.setItem(CLE.sale, "1"); afficherSynchro(); programmerSynchro(2000);
+  if (typeof majAnnuaireSC === "function") majAnnuaireSC(true);
 }
 function supprimer(coll, id) {
   data[coll] = data[coll].filter(r => r.id !== id); data.supprimes[id] = horodatage();
@@ -332,6 +334,7 @@ function ouvrirFeuille(html, large = false) {
 function fermerFeuille(sansRendu) { $("#feuille").classList.remove("ouverte"); if (!sansRendu) rendre(); }
 function rafraichir() {
   if ($("#feuille").classList.contains("ouverte") || edition) return;
+  if (["chantier", "suivi"].includes(route[0])) return;   // suivi de chantier affiché : ne pas le recharger
   const a = document.activeElement;
   if (a && $("#vue").contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
   rendre();
@@ -352,12 +355,14 @@ function brancherSelecteur(page) {
 function rendreMenu() {
   const a = affaireCourante(), [p] = route;
   $("#navGlobale").innerHTML = `<a href="#/" class="${!p ? "actif" : ""}">${ico("accueil")} Accueil</a>
-    <a href="#/affaires" class="${p === "affaires" ? "actif" : ""}">${ico("affaires")} Affaires</a>`;
+    <a href="#/affaires" class="${p === "affaires" ? "actif" : ""}">${ico("affaires")} Affaires</a>
+    <a href="#/suivi" class="${p === "suivi" ? "actif" : ""}">${ico("mail")} Relances et chantiers</a>`;
   $("#navMissions").innerHTML = `<div class="menu-titre">Missions</div>${a ? `<div class="menu-chantier"><b>${esc(a.nom)}</b><span>${estReno(a) ? "Rénovation" : "Neuf"}${a.commune ? " · " + esc(a.commune) : ""}</span></div>` : ""}
-    <nav>${MISSIONS.map(([k, t, l]) => `<a href="#/${k}" class="${p === k ? "actif" : ""}">${ico(k)} <span><b>${t}</b> <small>${esc(l)}</small></span></a>`).join("")}</nav>
+    <nav>${MISSIONS.map(([k, t, l]) => `<a href="#/${k}" class="${p === k ? "actif" : ""}">${ico(k)} <span><b>${t}</b> <small>${esc(l)}</small></span></a>`).join("")}
+    <a href="#/chantier" class="${p === "chantier" ? "actif" : ""}">${ico("chantier")} <span><b>Chantier</b> <small>Relances, interventions, planning, CR</small></span></a></nav>
     <div class="menu-titre">Outils</div><nav><a href="#/entreprises" class="${p === "entreprises" || p === "entreprise" ? "actif" : ""}">${ico("entreprises")} Entreprises${nbAlertesEnt() ? ` <span class="pastille p-rouge" style="margin-left:auto">${nbAlertesEnt()}</span>` : ""}</a>
     <a href="#/base" class="${p === "base" ? "actif" : ""}">${ico("base")} Base d'articles</a>
-    <a href="${racineSC()}" >${ico("det")} SuiviChantiers</a></nav>`;
+</nav>`;
 }
 function rendre() {
   route = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
@@ -365,7 +370,7 @@ function rendre() {
   edition = false;
   rendreMenu();
   const [p, q] = route;
-  const vues = {entreprises: vueEntreprises, affaires: vueAffaires, reglages: vueReglages, base: vueBase, avps: vueAVPS, avp: () => vueDQE("avp"), pro: () => vueDQE("pro"), pc: vuePC, act: vueACT, det: vueDET};
+  const vues = {entreprises: vueEntreprises, affaires: vueAffaires, reglages: vueReglages, base: vueBase, avps: vueAVPS, avp: () => vueDQE("avp"), pro: () => vueDQE("pro"), pc: vuePC, act: vueACT, det: vueDET, chantier: vueChantier, suivi: vueSuivi};
   if (p === "affaire") return vueFicheAffaire(q);
   if (p === "entreprise") return vueFicheEntreprise(q);
   (vues[p] || vueAccueil)();
@@ -407,6 +412,11 @@ function vueAccueil() {
     h += `<div class="missions">${MISSIONS.map(([k, t, l, s]) => { const st = statutMission(a, k), r = resumeMission(a, k);
       return `<a class="mission" href="#/${k}"><div class="m-tete">${ico(k, "g")}<span class="pastille ${st[1]}">${st[0]}</span></div>
         <b>${t}</b><div class="m-lib">${esc(l)}</div><div class="sous">${esc(r || s)}</div></a>`; }).join("")}</div>`;
+    const rs = resumeSuivi(a.chantier_id);
+    h += `<h2>${ico("chantier")} Chantier</h2><a class="carte pad fiche-aff lien-carte" href="#/chantier">${rs ? `<div><b>${esc(rs.c.nom)}</b><div class="sous">${esc(rs.c.statut || "")}</div></div>
+      <div class="m-pastilles"><span class="pastille ${rs.dues ? "p-orange" : "p-gris"}">${rs.dues} à relancer</span><span class="pastille p-bleu">${rs.points} note${rs.points > 1 ? "s" : ""} à faire</span>
+      <span class="pastille ${rs.interventions ? "p-vert" : "p-gris"}">${rs.interventions} intervention${rs.interventions > 1 ? "s" : ""} en cours / à venir</span></div>`
+      : `<div class="sous">Pas encore de fiche de suivi : relances, interventions, planning et comptes-rendus.</div><span class="btn sec petit">Ouvrir</span>`}</a>`;
   } else if (data.affaires.length) h += `<div class="carte pad"><div class="vide">Choisissez une affaire pour voir ses missions.</div></div>`;
   const r = reglages(), j = r.derniere_sauvegarde ? Math.floor((Date.now() - new Date(r.derniere_sauvegarde)) / 864e5) : null;
   h += `<div class="sous" style="margin-top:18px">${ico("sauve")} Sauvegarde ZIP : ${j === null ? "jamais faite depuis cet appareil" : j === 0 ? "faite aujourd'hui" : "dernière il y a " + j + " jour(s)"} · <a href="#" id="sauveMaint">faire une sauvegarde maintenant</a></div>`;
@@ -424,7 +434,7 @@ function classerAffaire(a, k) {
 }
 function supprimerAffaire(a) {
   const nc = consultationsDe(a).length, no = operationsDe(a).length, ns = suivisDe(a).length;
-  const lie = nc + no + ns ? `\n\nSes ${[nc ? nc + " consultation(s)" : "", no ? no + " opération(s) de contrats" : "", ns ? ns + " suivi(s) financier(s)" : ""].filter(Boolean).join(", ")} restent dans DossierAdmin.` : "";
+  const lie = nc + no + ns ? `\n\nSes ${[nc ? nc + " consultation(s)" : "", no ? no + " opération(s) de contrats" : "", ns ? ns + " suivi(s) financier(s)" : ""].filter(Boolean).join(", ")} sont conservées.` : "";
   if (!confirm(`Supprimer définitivement l'affaire « ${a.nom} » ?\nLes fichiers restent dans OneDrive.${lie}\n\nPour la garder sans l'avoir sous les yeux, utilisez plutôt « Archiver ».`)) return false;
   const courante = localStorage.getItem(CLE.affaire) === a.id; supprimer("affaires", a.id); if (courante) choisirAffaire("");
   return true;
@@ -502,10 +512,10 @@ function vueReglages() {
     ${compte ? "" : `<button class="btn" id="cnx">Se connecter avec Microsoft</button>`}
     <label>Dossier du maître d'œuvre dans OneDrive</label><input id="rDos" value="${esc(r.dossier)}">
     <div class="sous">Le fichier maitre_oeuvre.json et un dossier par affaire (plans, PLU, DCE…) y sont rangés.</div>
-    <label>Dossier DossierAdmin dans OneDrive (pièces des entreprises, consultations, contrats)</label><input id="rDosDA" value="${esc(r.dossierDA)}">
+    <label>Dossier des pièces des entreprises, consultations et contrats dans OneDrive</label><input id="rDosDA" value="${esc(r.dossierDA)}">
     <div class="sous">Les fichiers des entreprises, des consultations et des contrats restent rangés comme avant, dans ce dossier.</div>
-    <div class="btns"><button class="btn sec" id="repriseDA">Reprendre les données de DossierAdmin</button></div>
-    <div class="sous">Relit base.json de DossierAdmin (entreprises, pièces, consultations, contrats, suivi financier). Ce que vous avez modifié ici depuis la dernière reprise est conservé.</div>
+    <div class="btns"><button class="btn sec" id="repriseDA">Reprendre les données de l'ancien DossierAdmin</button></div>
+    <div class="sous">DossierAdmin est archivé : tout se fait maintenant ici. Ce bouton relit une dernière fois son fichier base.json (seulement ce qu'il a changé depuis la dernière reprise).</div>
     <h3>Claude (analyse du PLU, descriptifs)</h3>
     <label>Clé API Claude</label><input id="rCle" type="password" value="${esc(s.cleClaude)}" placeholder="sk-ant-…" autocomplete="off">
     <div class="sous">La même clé que dans SuiviChantiers (Réglages).</div>

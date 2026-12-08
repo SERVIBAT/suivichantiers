@@ -408,3 +408,9 @@ details.lot-dqe[open] summary{border-bottom:1px solid var(--ligne)}
 .etat-titre{font-weight:700;font-size:12px;padding:3px 8px;border-radius:4px;margin:6px 0 2px}
 .piece-diag{gap:8px;flex-wrap:wrap}.titre-piece{max-width:200px;font-weight:700}
 .ph-diag{display:inline-flex;gap:4px;align-items:center}
+
+/* ---------------------------------------------------------------- suivi de chantier intégré */
+.cadre-sc{display:block;width:100%;border:1px solid var(--ligne);border-radius:var(--rayon);background:#f4f6f9;min-height:420px}
+a.lien-carte{text-decoration:none;color:inherit}
+a.lien-carte:hover{border-color:#b9cdea}
+a.lien-carte .m-pastilles .pastille{font-size:12px;padding:2px 8px}

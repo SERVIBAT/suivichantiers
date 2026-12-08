@@ -88,6 +88,9 @@ function ajouterLotPerso(libelle) {
 }
 
 /* ======================================================================= données locales */
+// affiché à l'intérieur de Maître d'œuvre (sans le menu de SuiviChantiers)
+const INTEGRE = window.top !== window || new URLSearchParams(location.search).has("integre");
+if (INTEGRE) document.body.classList.add("integre");
 const COLL = ["chantiers", "notes", "photos", "points", "contacts", "documents", "validations", "comptes_rendus", "parametres"];
 const CLE = {data: "sc_donnees", sale: "sc_a_envoyer", etag: "sc_etag", synchro: "sc_derniere_synchro", reglages: "sc_reglages"};
 let data = vide();
@@ -143,8 +146,9 @@ function fusionner(disque, moi) {
   Object.assign(rm, rd);
   const codes = new Set((rm.lots_perso || []).map(x => x.code));
   for (const x of persoMoi) if (!codes.has(x.code)) (rm.lots_perso = rm.lots_perso || []).push(x);
-  moi.annuaire_da = disque.annuaire_da || moi.annuaire_da || [];
-  moi.signature_da = disque.signature_da ?? moi.signature_da ?? "";
+  // annuaire des entreprises : le plus récent (écrit par Maître d'œuvre, ou autrefois par DossierAdmin)
+  if ((moi.annuaire_da_le || "") > (disque.annuaire_da_le || "")) { /* le mien est plus récent : on le garde */ }
+  else { moi.annuaire_da = disque.annuaire_da || moi.annuaire_da || []; moi.signature_da = disque.signature_da ?? moi.signature_da ?? ""; moi.annuaire_da_le = disque.annuaire_da_le || moi.annuaire_da_le || ""; }
   for (const k of Object.keys(disque)) if (!(k in moi)) moi[k] = disque[k];
   return moi;
 }
@@ -176,6 +180,7 @@ async function initMsal() {
   return true;
 }
 async function seConnecter() {
+  if (INTEGRE) { toast("Connectez-vous depuis Maître d'œuvre (Réglages)", 5000); return; }
   if (!msalApp && !(await initMsal())) { allerA("#/reglages"); return; }
   await msalApp.loginRedirect({scopes: PORTEE, prompt: "select_account"});
 }
@@ -255,6 +260,11 @@ function afficherSynchro() {
   if (m) m.innerHTML = synchroEnCours ? '<span class="attente"></span>' : !compte ? "○" : !navigator.onLine ? "⏸" : derniereErreur ? "⚠" : aEnvoyer() ? "↑" : "✔";
 }
 window.addEventListener("online", () => programmerSynchro(500));
+// Maître d'œuvre (autre fenêtre ou fenêtre parente) a modifié les données de cet appareil : on les fusionne
+window.addEventListener("storage", e => {
+  if (e.key !== CLE.data || !e.newValue) return;
+  try { data = completer(fusionner(completer(JSON.parse(e.newValue)), JSON.parse(JSON.stringify(data)))); rafraichir(); } catch (err) { console.warn(err); }
+});
 window.addEventListener("offline", afficherSynchro);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") programmerSynchro(300); });
 setInterval(() => { if (document.visibilityState === "visible") synchroniser(); }, 60000);

@@ -1,6 +1,25 @@
 MAÎTRE D'ŒUVRE — SERVIBAT CARAÏBES (application PC + téléphone)
 ================================================================
 
+UN SEUL PROGRAMME (depuis le 08/12/2026)
+ Tout se fait ici. DossierAdmin et SuiviChantiers (version PC) sont rangés dans
+ LOGICIELS CLAUDE\ARCHIVES (rien n'est effacé). Les documents restent où ils étaient
+ dans OneDrive (Documents\DossierAdmin, Documents\SuiviChantiers).
+ - CHANTIER (menu Missions) : le suivi du chantier de l'affaire : notes à faire et
+   relances, entreprises et délais d'intervention, planning, photos, documents,
+   comptes-rendus. Ce sont les écrans de SuiviChantiers, affichés ici.
+ - RELANCES ET CHANTIERS (menu du haut) : les relances du jour de tous les chantiers.
+ - ACCUEIL : sous les missions, le résumé du chantier (à relancer, notes, interventions).
+ - ENTREPRISES : rappels des pièces expirées ou manquantes (entreprises engagées ou
+   toutes), « Demandé le… / À relancer / À appeler », « Préparer tous les mails »,
+   « Ranger des documents » (plusieurs PDF d'un coup : Claude reconnaît la pièce,
+   l'entreprise et les dates), « Vérifier toutes au registre » (aussi automatique
+   une fois par mois).
+ - Fin du DCE : la consultation est créée directement dans ACT.
+ - Pas encore repris de DossierAdmin : la fabrication des contrats Word, le dossier
+   banque / dommages-ouvrage, le comparatif des DPGF, les relances automatiques des
+   pièces par Outlook (ici : un clic par entreprise).
+
 Une application, dans le même style que SuiviChantiers, avec la même connexion
 Microsoft. Adresse : https://servibat.github.io/suivichantiers/moe/
 (et un lien « Maître d'œuvre » dans le menu de SuiviChantiers).
@@ -41,16 +60,14 @@ PC / DP : choix Permis de construire ou Déclaration préalable. PLU et PPRN (PD
 PRO-DCE : DQE repris de l'AVP puis finalisé, plans d'exécution classés par lot,
        « Créer le dossier DCE » = un ZIP : DQE, CCTP (clauses communes + 1 par lot),
        DPGF Excel par lot, plans ; copie rangée dans OneDrive.
-       Fin du DCE (case cochée) : CCTP, DPGF et plans partent dans DossierAdmin
-       (Consultations\<affaire>) avec les lots et leur estimation : DossierAdmin crée
-       la consultation (dans la minute s'il est ouvert) ; la fiche chantier est créée
-       dans SuiviChantiers. Le DQE chiffré n'est pas envoyé aux entreprises.
-       Les entreprises retenues dans DossierAdmin reviennent seules dans ACT
-       (relecture de DossierAdmin toutes les 2 minutes, ou bouton « Relire »).
-ACT  : informations des contrats, estimation par lot, entreprise et montant
-       retenus. (Consultations et contrats : DossierAdmin pour l'instant.)
-DET  : lien avec le chantier de SuiviChantiers (créé en un clic) ;
-       suivi financier : DossierAdmin pour l'instant.
+       Fin du DCE (case cochée) : CCTP, DPGF et plans sont rangés dans
+       Documents\DossierAdmin\Consultations\<affaire> et la consultation est créée
+       dans ACT avec les lots et leur estimation ; la fiche de suivi du chantier est
+       créée. Le DQE chiffré n'est pas envoyé aux entreprises.
+ACT  : consultation (entreprises consultées, envoi, offres, entreprises retenues),
+       contrats (marchés), estimation par lot.
+DET  : suivi financier (situations, avenants, paiements) et lien avec la fiche
+       de suivi du chantier (menu Chantier).
 Base d'articles : prix et descriptifs valables pour toutes les affaires.
 
 SAUVEGARDE

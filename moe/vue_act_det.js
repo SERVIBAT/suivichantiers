@@ -387,14 +387,14 @@ function vueDET() {
   if (!a) return;
   const chs = chantiersSC(), ch = chs.find(c => c.id === a.chantier_id), ss = suivisDe(a);
   entete("DET — Direction de l'exécution des travaux", `<a href="#/">Accueil</a> › ${esc(a.nom)} › DET`,
-    ch ? `<a class="btn" href="${racineSC()}#/c/${ch.id}/">${ico("det")}<span class="txt-l">Ouvrir le chantier</span></a>` : "");
+    ch ? `<a class="btn" href="#/chantier">${ico("chantier")}<span class="txt-l">Ouvrir le chantier</span></a>` : "");
   let h = selecteurAffaire("det") + `<div class="bandeau">${boutonStatut(a, "det")}</div><h2>Suivi de chantier</h2><div class="carte pad">`;
   if (ch) {
     const aff = ch.affectations || {}, lots = ch.lots || [];
     const avec = lots.filter(l => (aff[l] || {}).ref || (aff[l] || {}).email).length;
     h += `<div class="fiche-aff"><div><b>${esc(ch.nom)}</b><div class="sous">${esc(ch.statut || "")} · ${lots.length} lots · ${avec} entreprise(s) affectée(s)</div></div>
-      <div class="btns" style="margin:0"><a class="btn sec petit" href="${racineSC()}#/c/${ch.id}/entreprises">Entreprises</a><a class="btn sec petit" href="${racineSC()}#/c/${ch.id}/planning">Planning</a>
-      <a class="btn sec petit" href="${racineSC()}#/c/${ch.id}/cr">Comptes-rendus</a><button class="btn sec petit" id="delier">Changer de chantier</button></div></div>`;
+      <div class="btns" style="margin:0"><a class="btn sec petit" href="#/chantier/entreprises">Entreprises</a><a class="btn sec petit" href="#/chantier/planning">Planning</a>
+      <a class="btn sec petit" href="#/chantier/cr">Comptes-rendus</a><button class="btn sec petit" id="delier">Changer de chantier</button></div></div>`;
   } else {
     h += `<p>Reliez cette affaire à son chantier dans SuiviChantiers (notes, relances, planning, comptes-rendus).</p>
       <div class="grille2"><div><label>Chantier existant</label><select id="selCh"><option value="">—</option>${chs.map(c => `<option value="${c.id}">${esc(c.nom)}</option>`).join("")}</select></div><div></div></div>
