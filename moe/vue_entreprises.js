@@ -85,6 +85,34 @@ function tousLesMails(liste) {
 }
 
 /* ---------------- fiche d'une entreprise */
+/* ---------------- corps de métier : liste de base + ceux ajoutés ici (enregistrés avec les données, sur tous les appareils) */
+const estCatPerso = c => ((paramsDA().categories_perso) || []).includes(c);
+const caseCategorie = (c, coche) => `<label class="case" style="margin:0;border:0;padding:4px 2px;color:var(--texte)"><input type="checkbox" data-cat="${esc(c)}" ${coche ? "checked" : ""}> ${esc(libLot(c))}${estCatPerso(c) ? ` <a href="#" data-supcat="${esc(c)}" title="Retirer ce corps de métier de la liste" style="color:var(--rouge);text-decoration:none;margin-left:4px">×</a>` : ""}</label>`;
+function brancherCategories() {
+  tous("[data-supcat]", a => a.onclick = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const c = a.dataset.supcat, n = (data.entreprises || []).filter(x => categoriesEnt(x).includes(c)).length;
+    if (n) return alert(`« ${libLot(c)} » est utilisé par ${n} entreprise(s) : décochez-le d'abord chez elles.`);
+    if (!confirm(`Retirer « ${libLot(c)} » de la liste des corps de métier ?`)) return;
+    modifierParamsDA({categories_perso: (paramsDA().categories_perso || []).filter(x => x !== c)});
+    a.closest("label").remove();
+  });
+  lier("#eAjCat", () => {
+    const v = (prompt("Nouveau corps de métier (ex. : Étanchéité, Climatisation, Ferronnerie) :", "") || "").trim();
+    if (!v) return;
+    const existe = toutesCategories().find(c => normT(c) === normT(v) || normT(libLot(c)) === normT(v));
+    if (existe) {
+      const cb = document.querySelector(`[data-cat="${CSS.escape(existe)}"]`);
+      if (cb) { cb.checked = true; cb.closest("label").scrollIntoView({block: "nearest"}); }
+      return toast(`« ${libLot(existe)} » existe déjà : coché`);
+    }
+    const c = v.toUpperCase();
+    modifierParamsDA({categories_perso: [...(paramsDA().categories_perso || []), c]});
+    $("#eCats").insertAdjacentHTML("beforeend", caseCategorie(c, true));
+    brancherCategories();
+    toast(`« ${libLot(c)} » ajouté et coché — pensez à enregistrer l'entreprise`, 4000);
+  });
+}
 function nouvelleEntreprise() { return {id: nouvelId(), nom: "", siren: "", adresse: "", notes: "", contact_nom: "", contact_email: "", telephone: "", categories: [], note: 0, cree_le: aujourdhui()}; }
 function vueFicheEntreprise(id) {
   const nouv = id === "nouvelle", e = nouv ? nouvelleEntreprise() : ent(id);
@@ -98,7 +126,8 @@ function vueFicheEntreprise(id) {
     <div class="grille2"><div><label>Contact</label><input id="eCont" value="${esc(e.contact_nom)}"></div><div><label>Gérant (pour les contrats)</label><input id="eGer" value="${esc(e.gerant || "")}" placeholder="${esc(((f.dirigeants || [])[0] || "").replace(/\s*\(.*$/, ""))}"></div>
     <div><label>E-mail</label><input id="eMail" type="email" value="${esc(e.contact_email)}"></div><div><label>Téléphone</label><input id="eTel" type="tel" value="${esc(e.telephone || "")}"></div>
     <div><label>SIRET</label><input id="eSiret" value="${esc(e.siret || f.siret || "")}"></div><div><label>Note</label><div class="seg" id="eNote">${[0, 1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${noteEnt(e) === n ? "on" : ""}">${n ? n + "★" : "—"}</button>`).join("")}</div></div></div>
-    <label>Corps de métier</label><div class="lots-grille" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 10px">${toutesCategories().map(c => `<label class="case" style="margin:0;border:0;padding:4px 2px;color:var(--texte)"><input type="checkbox" data-cat="${esc(c)}" ${categoriesEnt(e).includes(c) ? "checked" : ""}> ${esc(libLot(c))}</label>`).join("")}</div>
+    <label>Corps de métier</label><div class="lots-grille" id="eCats" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 10px">${[...new Set([...toutesCategories(), ...categoriesEnt(e)])].map(c => caseCategorie(c, categoriesEnt(e).includes(c))).join("")}</div>
+    <div class="ajout"><button class="btn sec petit" id="eAjCat" type="button">${ico("plus")} Ajouter un corps de métier</button><span class="sous" style="margin-left:8px">× = retirer un corps de métier ajouté (s'il n'est plus utilisé)</span></div>
     <label>Notes</label><textarea id="eNotes" style="min-height:70px">${esc(e.notes || "")}</textarea>
     <div class="btns"><button class="btn" id="eOk">Enregistrer</button>${nouv ? `<a class="btn sec" href="#/entreprises">Annuler</a>` : `<button class="btn danger" id="eSup">Supprimer</button>`}</div></div>`;
   if (!nouv) {
@@ -133,6 +162,7 @@ function vueFicheEntreprise(id) {
   h += `</div></div>`;
   vue(h);
   brancherLiensDA();
+  brancherCategories();
   let note = noteEnt(e);
   tous("#eNote button", b => b.onclick = () => { note = +b.dataset.n; tous("#eNote button", x => x.classList.toggle("on", x === b)); });
   $("#eOk").onclick = () => {
