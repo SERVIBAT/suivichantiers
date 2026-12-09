@@ -23,10 +23,10 @@ function vueACT() {
   // onglet Contrats : un seul tableau par affaire + les entreprises retenues y arrivent automatiquement
   if (ongletACT === "contrats") { const n = synchroMarchesACT(a); if (n) toast(`${n} contrat(s) ajouté(s) depuis les entreprises retenues`, 4000); }
   const cs = consultationsDe(a), os = operationsDe(a), pc = etatPC(a);
-  const totM = somme(os.flatMap(o => o.marches.map(m => m.ht))), est = somme(Object.values(estimationsParLot(a)));
+  const totM = somme(os.flatMap(o => (o.marches || []).map(m => m.ht))), est = somme(Object.values(estimationsParLot(a)));
   entete("ACT — Assistance aux contrats de travaux", `<a href="#/">Accueil</a> › ${esc(a.nom)} › ACT`);
   let h = selecteurAffaire("act") + `<div class="bandeau">${boutonStatut(a, "act")}<div class="kpis-mini">${est ? `<span>Estimation <b>${euros(est)} HT</b></span>` : ""}${totM ? `<span>Marchés <b>${euros(totM)} HT</b></span>` : ""}</div></div>`;
-  h += `<div class="onglets-p">${[["infos", "Informations"], ["consultation", `Consultation${cs.length ? "" : " (à créer)"}`], ["contrats", `Contrats${os.length ? " (" + os.reduce((t, o) => t + o.marches.length, 0) + ")" : ""}`]]
+  h += `<div class="onglets-p">${[["infos", "Informations"], ["consultation", `Consultation${cs.length ? "" : " (à créer)"}`], ["contrats", `Contrats${os.length ? " (" + os.reduce((t, o) => t + (o.marches || []).length, 0) + ")" : ""}`]]
     .map(([k, t]) => `<button data-ong="${k}" class="${ongletACT === k ? "on" : ""}">${t}</button>`).join("")}</div><div id="ongACT"></div>`;
   vue(h);
   brancherSelecteur("act"); brancherStatut(a, "act");
@@ -129,10 +129,16 @@ function actConsultation(a) {
   tous("[data-envoi]", b => b.onclick = () => envoiConsultation((data.consultations || []).find(x => x.id === b.dataset.envoi)));
   tous("[data-xrec]", b => b.onclick = () => exporterAvecAttente(() => exporterRecapConsultation((data.consultations || []).find(x => x.id === b.dataset.xrec)), "Tableau récapitulatif"));
   tous("[data-mar]", b => b.onclick = () => {
-    const c = (data.consultations || []).find(x => x.id === b.dataset.mar);
-    if (!c.lots.some(l => retenuesLot(l).length)) return toast("Retenez d'abord au moins une entreprise", 4000);
-    const o = operationCible(a, c);
-    const n = marchesDepuisConsultation(c, o); enregistrer(c, o); toast(`${n} marché(s) créé(s), montants mis à jour`); ongletACT = "contrats"; vueACT();
+    try {
+      const c = (data.consultations || []).find(x => x.id === b.dataset.mar);
+      if (!c) return alert("Consultation introuvable.");
+      const nr = (c.lots || []).reduce((t, l) => t + retenuesLot(l).length, 0);
+      if (!nr) return alert("Aucune entreprise n'est cochée « Retenue » dans cette consultation.\nCochez la case « Retenue » en face de l'entreprise choisie pour chaque lot, puis recommencez.");
+      const o = operationCible(a, c);
+      const n = marchesDepuisConsultation(c, o); enregistrer(c, o);
+      toast(`${nr} entreprise(s) retenue(s) → ${n} contrat(s) créé(s)${n < nr ? `, ${nr - n} déjà présent(s) (montants mis à jour)` : ""}`, 5000);
+      ongletACT = "contrats"; vueACT();
+    } catch (e) { console.error(e); alert("Création des marchés impossible : " + e.message); }
   });
 }
 function optionsEntreprises(lot, deja = []) {

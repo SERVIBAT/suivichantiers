@@ -1,5 +1,5 @@
 // Service worker : l'application s'ouvre même sans réseau.
-const VERSION = "moe-v7";
+const VERSION = "moe-v8";
 const FICHIERS = ["./", "index.html", "style.css", "main.js", "core.js", "admin.js", "vue_entreprises.js", "avps.js", "vue_avps.js", "vue_dqe.js", "vue_pc.js", "vue_act_det.js", "vue_base.js", "exports.js", "vue_chantier.js",
   "data/base.js", "data/avps.js", "lib/exceljs.min.js", "lib/jszip.min.js", "lib/docx.min.js", "logo.png", "icon-192.png", "icon-512.png", "manifest.webmanifest",
   "../config.js", "../msal-browser.min.js", "../jspdf.umd.min.js"];

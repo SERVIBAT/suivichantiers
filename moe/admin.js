@@ -146,7 +146,9 @@ const suivisDe = a => (data.suivis || []).filter(s => s.affaire_id === a.id);
 const ordreLot = l => { const i = CATEGORIES_E.indexOf(l); return i < 0 ? 99 : i; };
 const offresDe = x => { if (!x) return []; if (!Array.isArray(x.offres)) x.offres = x.offre ? [x.offre] : []; x.offres.forEach((o, i) => { o.id = o.id || String(i + 1); o.libelle = o.libelle || ""; }); return x.offres; };
 const offreChoisie = x => { const o = offresDe(x); return o.find(f => f.id === String(x.offre_retenue)) || o[0] || null; };
-const retenuesLot = l => { const r = (l.retenues || []).filter(Boolean); return r.length ? r : l.retenue ? [l.retenue] : []; };
+const retenuesLot = l => { const r = (l.retenues || []).filter(Boolean); if (r.length) return r; if (l.retenue) return [l.retenue];
+  // consultations reprises de DossierAdmin : l'entreprise peut être marquée « retenue » seulement par son état
+  return (l.entreprises || []).filter(x => x && x.etat === "retenue" && x.eid).map(x => x.eid); };
 function ecrireRetenues(l, eids) { eids = eids.filter((e, i) => e && eids.indexOf(e) === i); l.retenues = eids; l.retenue = eids[0] || ""; }
 const tauxC = c => TVA_C[(c || {}).type_contrat] || 8.5;
 function montantProv(x, taux) {
@@ -177,7 +179,7 @@ const ETATS_M = [["a_verifier", "À vérifier", "p-jaune"], ["a_preparer", "Cont
 const etatM = k => ETATS_M.find(e => e[0] === k) || ETATS_M[1];
 function nouvelleOperation(a, champs = {}) {
   const o = Object.assign({id: nouvelId(), affaire_id: a.id, nom: a.nom, type: estReno(a) ? "ECM" : "CMI", date_contrat: aujourdhui(),
-    client: {nom: a.client.nom || "", adresse: [a.client.adresse, a.client.cp_ville].filter(Boolean).join(" "), telephone: a.client.tel || "", email: a.client.email || ""},
+    client: {nom: (a.client || {}).nom || "", adresse: [(a.client || {}).adresse, (a.client || {}).cp_ville].filter(Boolean).join(" "), telephone: (a.client || {}).tel || "", email: (a.client || {}).email || ""},
     chantier: {adresse: a.adresse_projet || "", commune: a.commune || "", cadastre: a.cadastre || ""}, permis: {numero: "", date: "", commune: "", fichier: ""},
     suivi_id: a.chantier_id || "", marches: [], cree_le: aujourdhui()}, champs);
   (data.operations = data.operations || []).push(o); return o;
@@ -190,14 +192,14 @@ function nouveauMarche(o, eid, lot) {
 // marchés créés à partir des entreprises retenues d'une consultation
 // nouveauxSeulement : ne crée que les marchés manquants, sans toucher aux montants déjà saisis
 function marchesDepuisConsultation(c, o, nouveauxSeulement = false) {
-  let n = 0;
-  for (const l of c.lots) for (const eid of retenuesLot(l)) {
-    const x = l.entreprises.find(y => y.eid === eid); if (!x) continue;
+  let n = 0; o.marches = o.marches || [];
+  for (const l of c.lots || []) for (const eid of retenuesLot(l)) {
+    const x = (l.entreprises || []).find(y => y.eid === eid) || {eid};
     let m = o.marches.find(y => normT(y.lot) === normT(l.lot) && y.entreprise_id === eid);
     if (m && nouveauxSeulement) continue;
     if (!m) { m = nouveauMarche(o, eid, l.lot); n++; }
     const dv = x.devis || {}, [ph, pt] = montantProv(x, tauxC(c));
-    m.devis = {fichier: dv.fichier || (offreChoisie(x) || {}).fichier || m.devis.fichier || "", numero: dv.numero || "", date: dv.date || ""};
+    m.devis = {fichier: dv.fichier || (offreChoisie(x) || {}).fichier || (m.devis || {}).fichier || "", numero: dv.numero || "", date: dv.date || ""};
     if (ph !== null) { m.ht = ph; m.ttc = pt; m.taux_tva = dv.taux_tva ?? tauxC(c); m.tva = dv.tva ?? Math.round((pt - ph) * 100) / 100; }
     for (const k of ["delai", "objet"]) if (dv[k]) m[k] = dv[k];
   }
@@ -206,7 +208,8 @@ function marchesDepuisConsultation(c, o, nouveauxSeulement = false) {
 /* Un seul tableau de contrats par affaire. Des doublons pouvaient venir de la reprise de DossierAdmin
    (son opération) ajoutée à celle créée ici : on les regroupe dans un seul groupe, sans perdre de marché. */
 function regrouperOperations(a) {
-  const os = operationsDe(a); if (os.length < 2) return os[0] || null;
+  const os = operationsDe(a); for (const o of os) o.marches = o.marches || [];
+  if (os.length < 2) return os[0] || null;
   const cs = consultationsDe(a);
   const garde = os.find(o => o.marches.length && cs.some(c => c.operation_id === o.id)) || [...os].sort((x, y) => y.marches.length - x.marches.length)[0];
   const vide = v => v === null || v === undefined || v === "";
@@ -237,8 +240,8 @@ function operationCible(a, c) {
 }
 // marchés des entreprises retenues pas encore présents dans les contrats (créés automatiquement)
 function synchroMarchesACT(a) {
-  const cs = consultationsDe(a).filter(c => c.lots.some(l => retenuesLot(l).length));
-  if (!cs.length && operationsDe(a).length < 2) return 0;
+  const cs = consultationsDe(a).filter(c => (c.lots || []).some(l => retenuesLot(l).length));
+  if (!cs.length && operationsDe(a).length < 2) { regrouperOperations(a); return 0; }
   const o = operationCible(a, cs[0]);
   let n = 0;
   for (const c of cs) { const k = marchesDepuisConsultation(c, o, true); if (k || c.operation_id !== o.id) { c.operation_id = o.id; enregistrer(c); } n += k; }
