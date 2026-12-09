@@ -268,8 +268,8 @@ function actContrats(a) {
       <div class="sous">${pm.numero ? "Permis " + esc(pm.numero) + (pm.date ? " du " + esc(pm.date) : "") : "Permis non renseigné"}${pm.fichier ? " " + lienDA(pm.fichier) : ""}</div></div>
       <button class="btn sec petit" data-mod-op="${o.id}">${ico("edit")} Modifier</button></div>
       <div class="btns">${consultationsDe(a).some(c => c.lots.some(l => retenuesLot(l).length)) ? `<button class="btn sec petit" data-majc="${o.id}" title="Reprend les devis et montants des entreprises retenues dans la consultation">Mettre à jour depuis la consultation</button>` : ""}<button class="btn sec petit" data-nvm="${o.id}">${ico("plus")} Marché</button><button class="btn sec petit" data-mailcl="${o.id}">${ico("mail")} Mail au client</button>
-      <button class="btn sec petit" data-xop="${o.id}">${ico("excel")} Tableau des marchés</button>${os.length > 1 ? `<button class="btn danger petit" data-supop="${o.id}">Supprimer ce groupe de contrats</button>` : ""}</div>
-      <div class="sous">Les contrats Word déjà préparés sont accessibles ci-dessous. La fabrication des contrats Word depuis ce logiciel est la prochaine étape.</div></div>
+      <button class="btn sec petit" data-xop="${o.id}">${ico("excel")} Tableau des marchés</button>${o.marches.length ? `<button class="btn petit" data-ctous="${o.id}">Fabriquer les contrats Word</button>` : ""}<button class="btn sec petit" data-cmod="${o.id}">${ico("edit")} Modèle de contrat ${o.type === "ECM" ? "ECM" : "CMI"}</button>${os.length > 1 ? `<button class="btn danger petit" data-supop="${o.id}">Supprimer ce groupe de contrats</button>` : ""}</div>
+      <div class="sous">Bouton « Word » sur chaque ligne : voir, retoucher et fabriquer le contrat. Le modèle (texte des articles) se modifie avec « Modèle de contrat ».</div></div>
       <div class="carte defile"><table class="tableau"><thead><tr><th>Lot</th><th>Entreprise</th><th>Devis</th><th class="num">HT</th><th class="num">TTC</th><th>Délai</th><th>État</th><th>Fichiers</th></tr></thead><tbody>
       ${o.marches.map(m => { const e = ent(m.entreprise_id) || {nom: "?"}, p = etatPapiers(m.entreprise_id), f = m.fichiers || {}, k = `${o.id}|${m.id}`;
         return `<tr><td><b>${esc(libLot(m.lot))}</b>${m.objet ? `<div class="sous">${esc(court(m.objet, 60))}</div>` : ""}</td>
@@ -279,7 +279,7 @@ function actContrats(a) {
           <td>${esc(m.delai || "")}</td>
           <td><select data-etm="${k}" style="min-width:160px">${ETATS_M.map(([v, lib]) => `<option value="${v}" ${m.etat === v ? "selected" : ""}>${lib}</option>`).join("")}</select>${m.dates && m.dates[m.etat] ? `<div class="sous">le ${fr(m.dates[m.etat])}</div>` : ""}</td>
           <td style="white-space:nowrap">${f.pdf ? lienDA(f.pdf, "Contrat") + " " : f.docx ? lienDA(f.docx, "Contrat") + " " : ""}${f.signe_client ? lienDA(f.signe_client, "Signé client") + " " : ""}${f.signe ? lienDA(f.signe, "Signé") + " " : ""}
-            <button class="btn sec petit" data-scan="${k}" title="Ranger un scan signé">+ Scan</button> <button class="btn sec petit" data-edm="${k}" title="Modifier">${ico("edit")}</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="vide">Aucun marché.</td></tr>`}</tbody>
+            <button class="btn sec petit" data-cword="${k}" title="Voir, modifier et fabriquer le contrat Word">${ico("fichier")} Word</button> <button class="btn sec petit" data-scan="${k}" title="Ranger un scan signé">+ Scan</button> <button class="btn sec petit" data-edm="${k}" title="Modifier">${ico("edit")}</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="vide">Aucun marché.</td></tr>`}</tbody>
       <tfoot><tr><td colspan="3"><b>Total</b></td><td class="num"><b>${euros(tHT, 2)}</b></td><td class="num"><b>${euros(tTTC, 2)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`;
   }
   $("#ongACT").innerHTML = h;
@@ -289,6 +289,9 @@ function actContrats(a) {
   tous("[data-majc]", b => b.onclick = () => { const {o} = trouve(b.dataset.majc); let n = 0;
     for (const c of consultationsDe(a).filter(c => c.lots.some(l => retenuesLot(l).length))) { n += marchesDepuisConsultation(c, o); enregistrer(c); }
     enregistrer(o); toast(n ? `${n} contrat(s) ajouté(s), montants mis à jour` : "Montants mis à jour depuis la consultation"); vueACT(); });
+  tous("[data-cword]", b => b.onclick = () => { const {o, m} = trouve(b.dataset.cword); feuilleContrat(a, o, m); });
+  tous("[data-cmod]", b => b.onclick = () => feuilleModeleContrat(trouve(b.dataset.cmod).o));
+  tous("[data-ctous]", b => b.onclick = () => fabriquerTousContrats(a, trouve(b.dataset.ctous).o));
   tous("[data-nvm]", b => b.onclick = () => { const {o} = trouve(b.dataset.nvm); feuilleMarche(a, o, null); });
   tous("[data-mod-op]", b => b.onclick = () => { const {o} = trouve(b.dataset.modOp); feuilleOperation(a, o); });
   tous("[data-supop]", b => b.onclick = () => { const {o} = trouve(b.dataset.supop); if (confirm(`Supprimer « ${o.nom} » et ses ${o.marches.length} marché(s) ? (les fichiers restent dans OneDrive)`)) { supprimer("operations", o.id); vueACT(); } });
