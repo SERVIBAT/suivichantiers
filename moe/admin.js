@@ -188,11 +188,13 @@ function nouveauMarche(o, eid, lot) {
   o.marches.push(m); return m;
 }
 // marchés créés à partir des entreprises retenues d'une consultation
-function marchesDepuisConsultation(c, o) {
+// nouveauxSeulement : ne crée que les marchés manquants, sans toucher aux montants déjà saisis
+function marchesDepuisConsultation(c, o, nouveauxSeulement = false) {
   let n = 0;
   for (const l of c.lots) for (const eid of retenuesLot(l)) {
     const x = l.entreprises.find(y => y.eid === eid); if (!x) continue;
-    let m = o.marches.find(y => y.lot === l.lot && y.entreprise_id === eid);
+    let m = o.marches.find(y => normT(y.lot) === normT(l.lot) && y.entreprise_id === eid);
+    if (m && nouveauxSeulement) continue;
     if (!m) { m = nouveauMarche(o, eid, l.lot); n++; }
     const dv = x.devis || {}, [ph, pt] = montantProv(x, tauxC(c));
     m.devis = {fichier: dv.fichier || (offreChoisie(x) || {}).fichier || m.devis.fichier || "", numero: dv.numero || "", date: dv.date || ""};
@@ -200,6 +202,48 @@ function marchesDepuisConsultation(c, o) {
     for (const k of ["delai", "objet"]) if (dv[k]) m[k] = dv[k];
   }
   c.operation_id = o.id; return n;
+}
+/* Un seul tableau de contrats par affaire. Des doublons pouvaient venir de la reprise de DossierAdmin
+   (son opération) ajoutée à celle créée ici : on les regroupe dans un seul groupe, sans perdre de marché. */
+function regrouperOperations(a) {
+  const os = operationsDe(a); if (os.length < 2) return os[0] || null;
+  const cs = consultationsDe(a);
+  const garde = os.find(o => o.marches.length && cs.some(c => c.operation_id === o.id)) || [...os].sort((x, y) => y.marches.length - x.marches.length)[0];
+  const vide = v => v === null || v === undefined || v === "";
+  for (const o of os) {
+    if (o === garde) continue;
+    for (const m of o.marches) {
+      const d = garde.marches.find(y => y.entreprise_id === m.entreprise_id && normT(y.lot) === normT(m.lot));
+      if (!d) { garde.marches.push(m); continue; }
+      // même lot + même entreprise : on complète ce qui manque, on garde l'état le plus avancé
+      for (const k of ["objet", "ht", "taux_tva", "tva", "ttc", "delai"]) if (vide(d[k]) && !vide(m[k])) d[k] = m[k];
+      d.devis = d.devis || {}; for (const [k, v] of Object.entries(m.devis || {})) if (vide(d.devis[k]) && !vide(v)) d.devis[k] = v;
+      d.fichiers = Object.assign({}, m.fichiers || {}, d.fichiers || {}); d.dates = Object.assign({}, m.dates || {}, d.dates || {});
+      const rang = e => ETATS_M.findIndex(x => x[0] === e); if (rang(m.etat) > rang(d.etat)) d.etat = m.etat;
+    }
+    const pm = o.permis || {}; garde.permis = garde.permis || {};
+    for (const k of ["numero", "date", "commune", "fichier"]) if (vide(garde.permis[k]) && !vide(pm[k])) garde.permis[k] = pm[k];
+    for (const c of cs) if (c.operation_id === o.id) { c.operation_id = garde.id; enregistrer(c); }
+    supprimer("operations", o.id);
+  }
+  enregistrer(garde);
+  return garde;
+}
+// groupe de contrats où ranger les marchés d'une consultation : toujours celui de l'affaire
+function operationCible(a, c) {
+  const o = regrouperOperations(a);
+  if (o) return o;
+  return nouvelleOperation(a, {type: (c && c.type_contrat) || (estReno(a) ? "ECM" : "CMI")});
+}
+// marchés des entreprises retenues pas encore présents dans les contrats (créés automatiquement)
+function synchroMarchesACT(a) {
+  const cs = consultationsDe(a).filter(c => c.lots.some(l => retenuesLot(l).length));
+  if (!cs.length && operationsDe(a).length < 2) return 0;
+  const o = operationCible(a, cs[0]);
+  let n = 0;
+  for (const c of cs) { const k = marchesDepuisConsultation(c, o, true); if (k || c.operation_id !== o.id) { c.operation_id = o.id; enregistrer(c); } n += k; }
+  if (n) enregistrer(o);
+  return n;
 }
 
 /* ======================================================================= suivi financier */

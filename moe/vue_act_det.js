@@ -19,8 +19,10 @@ let ongletACT = "";
 function vueACT() {
   const a = exigerAffaire("act", "ACT — Contrats de travaux");
   if (!a) return;
+  if (!["infos", "consultation", "contrats"].includes(ongletACT)) ongletACT = operationsDe(a).length ? "contrats" : consultationsDe(a).length ? "consultation" : "infos";
+  // onglet Contrats : un seul tableau par affaire + les entreprises retenues y arrivent automatiquement
+  if (ongletACT === "contrats") { const n = synchroMarchesACT(a); if (n) toast(`${n} contrat(s) ajouté(s) depuis les entreprises retenues`, 4000); }
   const cs = consultationsDe(a), os = operationsDe(a), pc = etatPC(a);
-  if (!["infos", "consultation", "contrats"].includes(ongletACT)) ongletACT = os.length ? "contrats" : cs.length ? "consultation" : "infos";
   const totM = somme(os.flatMap(o => o.marches.map(m => m.ht))), est = somme(Object.values(estimationsParLot(a)));
   entete("ACT — Assistance aux contrats de travaux", `<a href="#/">Accueil</a> › ${esc(a.nom)} › ACT`);
   let h = selecteurAffaire("act") + `<div class="bandeau">${boutonStatut(a, "act")}<div class="kpis-mini">${est ? `<span>Estimation <b>${euros(est)} HT</b></span>` : ""}${totM ? `<span>Marchés <b>${euros(totM)} HT</b></span>` : ""}</div></div>`;
@@ -129,7 +131,7 @@ function actConsultation(a) {
   tous("[data-mar]", b => b.onclick = () => {
     const c = (data.consultations || []).find(x => x.id === b.dataset.mar);
     if (!c.lots.some(l => retenuesLot(l).length)) return toast("Retenez d'abord au moins une entreprise", 4000);
-    const o = (data.operations || []).find(x => x.id === c.operation_id) || operationsDe(a)[0] || nouvelleOperation(a, {type: c.type_contrat || "CMI"});
+    const o = operationCible(a, c);
     const n = marchesDepuisConsultation(c, o); enregistrer(c, o); toast(`${n} marché(s) créé(s), montants mis à jour`); ongletACT = "contrats"; vueACT();
   });
 }
@@ -248,7 +250,7 @@ function actContrats(a) {
     $("#ongACT").innerHTML = `<div class="carte pad"><p>Aucun contrat pour cette affaire.</p><div class="btns">${c ? `<button class="btn" id="depC">Créer les marchés depuis la consultation</button>` : ""}
       <button class="btn ${c ? "sec" : ""}" id="nvO">${ico("plus")} Créer les contrats de cette affaire</button></div></div>`;
     lier("#nvO", () => { const o = nouvelleOperation(a); enregistrer(o); vueACT(); });
-    lier("#depC", () => { const o = nouvelleOperation(a, {type: c.type_contrat || "CMI"}); marchesDepuisConsultation(c, o); enregistrer(c, o); vueACT(); });
+    lier("#depC", () => { const o = operationCible(a, c); marchesDepuisConsultation(c, o); enregistrer(c, o); vueACT(); });
     return;
   }
   let h = "";
@@ -259,7 +261,7 @@ function actContrats(a) {
       <div class="sous">${esc(cl.nom || "client ?")} · ${esc([chn.adresse, chn.commune].filter(Boolean).join(", ") || "adresse du chantier ?")}${chn.cadastre ? " · cadastre " + esc(chn.cadastre) : ""}</div>
       <div class="sous">${pm.numero ? "Permis " + esc(pm.numero) + (pm.date ? " du " + esc(pm.date) : "") : "Permis non renseigné"}${pm.fichier ? " " + lienDA(pm.fichier) : ""}</div></div>
       <button class="btn sec petit" data-mod-op="${o.id}">${ico("edit")} Modifier</button></div>
-      <div class="btns"><button class="btn sec petit" data-nvm="${o.id}">${ico("plus")} Marché</button><button class="btn sec petit" data-mailcl="${o.id}">${ico("mail")} Mail au client</button>
+      <div class="btns">${consultationsDe(a).some(c => c.lots.some(l => retenuesLot(l).length)) ? `<button class="btn sec petit" data-majc="${o.id}" title="Reprend les devis et montants des entreprises retenues dans la consultation">Mettre à jour depuis la consultation</button>` : ""}<button class="btn sec petit" data-nvm="${o.id}">${ico("plus")} Marché</button><button class="btn sec petit" data-mailcl="${o.id}">${ico("mail")} Mail au client</button>
       <button class="btn sec petit" data-xop="${o.id}">${ico("excel")} Tableau des marchés</button>${os.length > 1 ? `<button class="btn danger petit" data-supop="${o.id}">Supprimer ce groupe de contrats</button>` : ""}</div>
       <div class="sous">Les contrats Word déjà préparés sont accessibles ci-dessous. La fabrication des contrats Word depuis ce logiciel est la prochaine étape.</div></div>
       <div class="carte defile"><table class="tableau"><thead><tr><th>Lot</th><th>Entreprise</th><th>Devis</th><th class="num">HT</th><th class="num">TTC</th><th>Délai</th><th>État</th><th>Fichiers</th></tr></thead><tbody>
@@ -278,6 +280,9 @@ function actContrats(a) {
   const trouve = k => { const [oid, mid] = k.split("|"); const o = (data.operations || []).find(x => x.id === oid); return {o, m: o && mid ? o.marches.find(x => x.id === mid) : null}; };
   tous("[data-etm]", s => s.onchange = () => { const {o, m} = trouve(s.dataset.etm); m.etat = s.value; (m.dates = m.dates || {})[s.value] = aujourdhui(); enregistrer(o); vueACT(); });
   tous("[data-edm]", b => b.onclick = () => { const {o, m} = trouve(b.dataset.edm); feuilleMarche(a, o, m); });
+  tous("[data-majc]", b => b.onclick = () => { const {o} = trouve(b.dataset.majc); let n = 0;
+    for (const c of consultationsDe(a).filter(c => c.lots.some(l => retenuesLot(l).length))) { n += marchesDepuisConsultation(c, o); enregistrer(c); }
+    enregistrer(o); toast(n ? `${n} contrat(s) ajouté(s), montants mis à jour` : "Montants mis à jour depuis la consultation"); vueACT(); });
   tous("[data-nvm]", b => b.onclick = () => { const {o} = trouve(b.dataset.nvm); feuilleMarche(a, o, null); });
   tous("[data-mod-op]", b => b.onclick = () => { const {o} = trouve(b.dataset.modOp); feuilleOperation(a, o); });
   tous("[data-supop]", b => b.onclick = () => { const {o} = trouve(b.dataset.supop); if (confirm(`Supprimer « ${o.nom} » et ses ${o.marches.length} marché(s) ? (les fichiers restent dans OneDrive)`)) { supprimer("operations", o.id); vueACT(); } });
