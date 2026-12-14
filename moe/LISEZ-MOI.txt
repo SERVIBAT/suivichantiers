@@ -43,6 +43,18 @@ AVPS : règles du logiciel DQE SERVIBAT (méthode rapide ou précise, options, l
        (gros œuvre 3 000 € x quantité, charpente/couverture 15 €/m², carrelage 15 €/m²,
        dépose des menuiseries 50 € l'unité). Export Excel et PDF.
 AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
+       DQE en 3 onglets, comme Dossier AAH :
+        1. Choix des articles : cocher les articles par lot, prix modifiable ;
+           « Nouvel article » ou « + Ajouter un article dans ce lot » : pour cette
+           affaire seulement ou pour la base (toutes les affaires) ; « modifier »
+           (désignation, unité, prix, suppression) pour les articles ajoutés.
+        2. Métré : liste des articles cochés à gauche (en rouge = à saisir), métré
+           de l'article à droite (« Séjour : 2 x 3,50 x 2,50 », résultat en direct),
+           ou quantité directe, localisation (vide = pièces du métré) ;
+           enregistrement automatique ; Ctrl+Entrée = article suivant.
+        3. Récap DQE détaillé : par lot, chaque article (n°, localisation, quantité,
+           PU, montant), sous-totaux, total HT / TVA / TTC, récapitulatif par lot ;
+           « Lots seulement » ; clic sur un article = aller à son métré.
        « Reprendre l'AVPS » : mêmes éléments, mêmes quantités, mêmes prix.
        Filtres : Tous, Cochés, Avec métré, Sans métré, Quantité à saisir ;
        tri par n°, désignation, montant ou localisation ; « Numéros dans l'ordre » :

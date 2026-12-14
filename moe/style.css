@@ -414,3 +414,21 @@ details.lot-dqe[open] summary{border-bottom:1px solid var(--ligne)}
 a.lien-carte{text-decoration:none;color:inherit}
 a.lien-carte:hover{border-color:#b9cdea}
 a.lien-carte .m-pastilles .pastille{font-size:12px;padding:2px 8px}
+
+/* AVP / PRO : onglet 2. Métré (liste à gauche, saisie à droite) et récapitulatif détaillé */
+.metre-grille{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.5fr);gap:14px;align-items:start}
+.m-liste{max-height:calc(100vh - 230px);overflow-y:auto;position:sticky;top:10px}
+.m-lot{padding:8px 12px;background:var(--bleu-clair);color:var(--nav);font-size:13px;position:sticky;top:0;z-index:1}
+.m-art{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:7px 12px;border-top:1px solid #f0f2f5;cursor:pointer;font-size:13.5px}
+.m-art:hover{background:#f6f9fd}
+.m-art.on{background:#e8f0fb;box-shadow:inset 3px 0 0 var(--orange)}
+.m-art .code{color:var(--gris);font-size:12px}
+.m-art .m-tit{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-art .m-q{font-weight:600;white-space:nowrap}
+.m-art.a-saisir .m-q,.tableau tr.a-saisir td{color:var(--rouge)}
+.m-bilan{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:12px 0 4px;font-size:14px}
+.tableau tr.clic{cursor:pointer}.tableau tr.clic:hover td{background:#f6f9fd}
+@media (max-width:900px){
+  .metre-grille{grid-template-columns:1fr}
+  .m-liste{max-height:240px;position:static}
+}

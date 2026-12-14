@@ -86,8 +86,11 @@ function repriseAVPS(a) {
 }
 
 /* ---------------- la fenêtre */
-const etatVue = {avp: {onglet: "articles", filtre: "tous", tri: "num", cherche: "", ouverts: new Set()}, pro: {onglet: "articles", filtre: "coches", tri: "num", cherche: "", ouverts: new Set()}};
-const FILTRES_DQE = [["tous", "Tous"], ["coches", "Cochés"], ["metre", "Avec métré"], ["sansmetre", "Sans métré"], ["sansqte", "Quantité à saisir"]];
+const etatVue = {avp: {onglet: "articles", filtre: "tous", tri: "num", cherche: "", ouverts: new Set(), filtreM: "tous", chercheM: "", artM: "", recapDetail: true},
+  pro: {onglet: "articles", filtre: "coches", tri: "num", cherche: "", ouverts: new Set(), filtreM: "tous", chercheM: "", artM: "", recapDetail: true}};
+// 1. Choix des articles : tous ou cochés ; 2. Métré : filtres sur les articles cochés
+const FILTRES_DQE = [["tous", "Tous"], ["coches", "Cochés"]];
+const FILTRES_METRE = [["tous", "Tous"], ["metre", "Avec métré"], ["sansmetre", "Sans métré"], ["sansqte", "Quantité à saisir"]];
 const TRIS_DQE = [["num", "N° (ordre des numéros)"], ["nom", "Désignation (A → Z)"], ["montant", "Montant (le plus cher d'abord)"], ["loc", "Localisation"]];
 function vueDQE(phase) {
   const T = phase === "avp" ? "AVP — Avant-projet" : "PRO-DCE — Projet et consultation";
@@ -98,7 +101,8 @@ function vueDQE(phase) {
   entete(T, `<a href="#/">Accueil</a> › ${esc(a.nom)} › ${phase === "avp" ? "AVP" : "PRO-DCE"}`, phase === "avp"
     ? `<button class="btn sec" id="xDQE">${ico("excel")}<span class="txt-l">DQE Excel</span></button><button class="btn sec" id="xDesc">${ico("word")}<span class="txt-l">Descriptif Word</span></button>`
     : `<button class="btn orange" id="xDCE">${ico("zip")}<span class="txt-l">Créer le dossier DCE</span></button>`);
-  const onglets = [["articles", "Articles et métré"], ["recap", "Récapitulatif"]];
+  // comme Dossier AAH : 1. choix des articles (et ajout), 2. métré, 3. récapitulatif du DQE détaillé
+  const onglets = [["articles", "1. Choix des articles"], ["metre", "2. Métré"], ["recap", "3. Récap DQE détaillé"]];
   if (phase === "avp" && reno) onglets.push(["diag", "Synthèse · diagnostic · photos"]);
   if (phase === "pro") onglets.push(["plans", "Plans d'exécution"], ["dce", "Dossier DCE"]);
   if (!onglets.some(o => o[0] === V.onglet)) V.onglet = "articles";
@@ -107,7 +111,8 @@ function vueDQE(phase) {
   if (vide && phase === "pro") h += `<div class="info">Le DQE du PRO part de celui de l'AVP : vous pourrez ensuite finaliser les quantités. <button class="btn petit" id="reprisePro">Reprendre le DQE de l'AVP</button></div>`;
   h += `<div class="onglets-p">${onglets.map(([k, t]) => `<button data-ong="${k}" class="${V.onglet === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
   if (V.onglet === "articles") h += dqeArticles(a, phase, d, V);
-  else if (V.onglet === "recap") h += dqeRecap(a, phase, tot);
+  else if (V.onglet === "metre") h += dqeMetre(a, phase, d, V, tot);
+  else if (V.onglet === "recap") h += dqeRecap(a, phase, tot, V);
   else if (V.onglet === "diag") h += vueDiagnostic(a);
   else if (V.onglet === "plans") h += vuePlansPRO(a);
   else if (V.onglet === "dce") h += vueExportDCE(a, tot);
@@ -125,7 +130,12 @@ function vueDQE(phase) {
   lier("#xDesc", () => exporterAvecAttente(() => exporterDescriptif(a, phase), "Descriptif"));
   lier("#xDCE", () => { V.onglet = "dce"; vueDQE(phase); });
   if (V.onglet === "articles") brancherArticles(a, phase, d, V);
-  if (V.onglet === "recap") { lier("#xDQE2", () => exporterAvecAttente(() => exporterDQEExcel(a, phase), "DQE")); lier("#xPdf2", () => exporterAvecAttente(() => exporterDQEPdf(a, phase), "PDF")); }
+  if (V.onglet === "metre") brancherMetre(a, phase, d, V);
+  if (V.onglet === "recap") {
+    lier("#xDQE2", () => exporterAvecAttente(() => exporterDQEExcel(a, phase), "DQE")); lier("#xPdf2", () => exporterAvecAttente(() => exporterDQEPdf(a, phase), "PDF"));
+    tous("[data-recd]", b => b.onclick = () => { V.recapDetail = b.dataset.recd === "1"; vueDQE(phase); });
+    tous("[data-versm]", r => r.onclick = () => { V.onglet = "metre"; V.artM = r.dataset.versm; V.filtreM = "tous"; V.chercheM = ""; vueDQE(phase); });
+  }
   if (V.onglet === "diag") brancherDiagnostic(a);
   if (V.onglet === "plans") brancherPlansPRO(a);
   if (V.onglet === "dce") brancherExportDCE(a);
@@ -151,8 +161,9 @@ function dqeArticles(a, phase, d, V) {
     <div class="seg">${FILTRES_DQE.map(([k, t]) => `<button data-f="${k}" class="${V.filtre === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <select id="triDQE" title="Ordre des articles dans chaque lot" style="width:auto">${TRIS_DQE.map(([k, t]) => `<option value="${k}" ${V.tri === k ? "selected" : ""}>Trier : ${t}</option>`).join("")}</select>
     <label class="case" style="border:0;padding:0;margin:0;display:inline-flex;gap:6px;align-items:center;width:auto" title="Les articles cochés sont renumérotés 1, 2, 3… dans chaque lot (affichage et exports)"><input type="checkbox" id="renum" style="width:auto" ${renum ? "checked" : ""}> Numéros dans l'ordre</label>
-    <button class="btn sec petit" id="tousOuv">Tout ouvrir</button><button class="btn sec petit" id="nvArt">${ico("plus")} Nouvel article</button></div>`;
-  if (V.filtre !== "tous") { const nb_ = arts.filter(x => x.type === "ligne" && garde(x)).length; h += `<div class="sous" style="margin:-4px 0 8px">${nb_} article(s) : ${esc(FILTRES_DQE.find(f => f[0] === V.filtre)[1].toLowerCase())}${V.filtre === "sansqte" && nb_ ? " — cochés mais sans quantité ni métré" : ""}</div>`; }
+    <button class="btn sec petit" id="tousOuv">Tout ouvrir</button><button class="btn sec petit" id="nvArt">${ico("plus")} Nouvel article</button></div>
+    <div class="sous" style="margin:-4px 0 8px">Cochez les articles du DQE (prix modifiable pour cette affaire). Les quantités se saisissent dans l'onglet <b>2. Métré</b>.</div>`;
+  if (V.filtre !== "tous") { const nb_ = arts.filter(x => x.type === "ligne" && garde(x)).length; h += `<div class="sous" style="margin:-4px 0 8px">${nb_} article(s) coché(s)</div>`; }
   for (const [lot, nom] of lotsBase()) {
     const duLot = arts.filter(x => x.lot === lot);
     const coches = duLot.filter(x => x.type === "ligne" && (d.sel[x.code] || {}).on);
@@ -161,7 +172,7 @@ function dqeArticles(a, phase, d, V) {
     if (q) vis = vis.filter(x => sansAccent((x.titre + " " + x.code + " " + (nums[x.code] || "") + " " + ((d.sel[x.code] || {}).loc || "")).toLowerCase()).includes(q));
     if (!vis.length && (q || V.filtre !== "tous")) continue;
     vis = trier(vis);
-    const ouvert = V.ouverts.has(lot) || !!q || V.filtre !== "tous" && V.filtre !== "coches";
+    const ouvert = V.ouverts.has(lot) || !!q;
     h += `<details class="lot-dqe" data-lotd="${lot}" ${ouvert ? "open" : ""}><summary><b>${lot}</b> ${esc(nom)}<span class="a-droite">${coches.length ? `<span class="pastille p-bleu">${coches.length}</span> ${euros(montant, 2)}` : ""}</span></summary>`;
     if (ouvert) {
       // titres intermédiaires affichés au-dessus de leurs articles (tri par numéro seulement)
@@ -173,16 +184,16 @@ function dqeArticles(a, phase, d, V) {
         const s = d.sel[x.code] || {}, l = parCode[x.code], on = !!s.on;
         const qa = qteArticle(s), numero = on && renum && nums[x.code] ? nums[x.code] : "";
         h += `<div class="art ${on ? "on" : ""}"><input type="checkbox" data-on="${x.code}" ${on ? "checked" : ""}>
-          <div class="art-c"><div>${numero ? `<span class="code num-dqe" title="N° dans le DQE (base : ${x.code})">${numero}</span> <span class="sous">${x.code}</span>` : `<span class="code">${x.code}</span>`} ${esc(x.titre)}${x.perso ? ` <span class="pastille p-jaune">ajouté</span>` : ""}${x.extra ? ` <span class="pastille p-orange">AVPS</span>` : ""}${s.origine === "AVPS" ? ` <span class="sous">· repris de l'AVPS</span>` : ""}</div>
-          ${on && s.loc ? `<div class="sous">Localisation : ${esc(s.loc)}</div>` : ""}
-          ${on && qa.metre && (V.filtre === "metre" || V.tri === "loc") ? `<div class="sous metre-apercu">${qa.lignes.map((m, i) => esc(String(s.metre || "").split("\n").filter(t => t.trim())[i] || "") + (m.erreur ? " ⚠" : ` = ${nbFr(m.valeur)}`)).join("<br>")}</div>` : ""}</div>
+          <div class="art-c"><div>${numero ? `<span class="code num-dqe" title="N° dans le DQE (base : ${x.code})">${numero}</span> <span class="sous">${x.code}</span>` : `<span class="code">${x.code}</span>`} ${esc(x.titre)}${x.perso ? ` <span class="pastille p-jaune">ajouté</span>` : ""}${x.extra ? (x.source ? ` <span class="pastille p-orange">AVPS</span>` : ` <span class="pastille p-jaune">cette affaire</span>`) : ""}${s.origine === "AVPS" ? ` <span class="sous">· repris de l'AVPS</span>` : ""}${x.perso || x.extra ? ` <a href="#" class="sous" data-modart="${x.code}">modifier</a>` : ""}</div>
+          ${on && s.loc ? `<div class="sous">Localisation : ${esc(s.loc)}</div>` : ""}</div>
           <span class="u">${esc(x.unite)}</span>
-          ${on ? `<span class="q">${qa.metre ? `<button class="btn sec petit" data-metre="${x.code}" title="Métré">${nbFr(qa.q)}</button>` : `<input class="mini" data-q="${x.code}" value="${esc(s.qte ?? "")}" placeholder="qté">`}</span>
+          ${on ? `<span class="q sous" title="Quantité (onglet 2. Métré)">${qa.q ? nbFr(qa.q) : "—"}</span>
           <input class="mini pu" data-pu="${x.code}" value="${esc(s.pu ?? x.pu)}" title="Prix unitaire HT"><span class="mt">${l ? euros(l.montant, 2) : ""}</span>
-          <button class="btn sec petit" data-metre="${x.code}" title="Métré, localisation">${ico("edit")}</button>` : `<span class="q"></span><span class="pu sous">${euros(x.pu, 2)}</span><span class="mt"></span><span></span>`}
+          <button class="btn sec petit" data-allerm="${x.code}" title="Métré de cet article">${ico("edit")}</button>` : `<span class="q"></span><span class="pu sous">${euros(x.pu, 2)}</span><span class="mt"></span><span></span>`}
           <button class="btn sec petit" data-desc="${x.code}" title="Descriptif">${ico("avp")}${x.desc ? "" : "<i class='point-r'></i>"}</button></div>`;
       }
       if (!vis.length) h += `<div class="vide">Aucun article.</div>`;
+      h += `<div class="pad-s"><button class="btn sec petit" data-nvlot="${lot}">${ico("plus")} Ajouter un article dans ce lot</button></div>`;
     }
     h += `</details>`;
   }
@@ -199,7 +210,9 @@ function brancherArticles(a, phase, d, V) {
   lier("#tousOuv", () => { const tout = lotsBase().every(([l]) => V.ouverts.has(l)); lotsBase().forEach(([l]) => tout ? V.ouverts.delete(l) : V.ouverts.add(l)); redessiner(); });
   tous("details[data-lotd]", e => e.ontoggle = () => { const l = e.dataset.lotd; if (e.open === V.ouverts.has(l)) return; e.open ? V.ouverts.add(l) : V.ouverts.delete(l); redessiner(); });
   tous("[data-on]", e => e.onchange = () => { const c = e.dataset.on; d.sel[c] = Object.assign(d.sel[c] || {qte: "", metre: "", loc: ""}, {on: e.checked}); sauver(); redessiner(); });
-  tous("[data-q]", e => e.onchange = () => { d.sel[e.dataset.q].qte = e.value.trim(); sauver(); redessiner(); });
+  tous("[data-allerm]", e => e.onclick = () => { V.onglet = "metre"; V.artM = e.dataset.allerm; V.filtreM = "tous"; V.chercheM = ""; vueDQE(phase); scrollTo(0, 0); });
+  tous("[data-nvlot]", e => e.onclick = () => feuilleNouvelArticle(a, phase, e.dataset.nvlot));
+  tous("[data-modart]", e => e.onclick = ev => { ev.preventDefault(); feuilleModifArticle(a, phase, e.dataset.modart); });
   tous("[data-pu]", e => e.onchange = () => { const v = e.value.trim(); if (v === "") delete d.sel[e.dataset.pu].pu; else d.sel[e.dataset.pu].pu = nb(v); sauver(); redessiner(); });
   tous("[data-metre]", e => e.onclick = () => feuilleMetre(a, phase, e.dataset.metre));
   tous("[data-desc]", e => e.onclick = () => feuilleDescriptif(a, phase, e.dataset.desc));
@@ -262,14 +275,17 @@ ${exemples || "(aucun)"}
 Réponds uniquement avec le texte du descriptif.`}], 1500);
   return t.replace(/^["«\s]+|["»\s]+$/g, "");
 }
-function feuilleNouvelArticle(a, phase) {
-  ouvrirFeuille(`<h3>Nouvel article</h3><div class="sous">Il est ajouté à la base et sera disponible pour toutes les affaires.</div>
-    <label>Lot</label><select id="nLot">${lotsBase().map(([l, n]) => `<option value="${l}">${l} · ${esc(n)}</option>`).join("")}</select>
+function feuilleNouvelArticle(a, phase, lotChoisi) {
+  ouvrirFeuille(`<h3>Nouvel article</h3><div class="sous">Il est coché dans le DQE de cette affaire ; ses quantités se saisissent dans l'onglet 2. Métré.</div>
+    <label>Ajouter à</label><div class="seg large"><button data-ou="affaire" class="on">Cette affaire seulement</button><button data-ou="base">La base (toutes les affaires)</button></div>
+    <label>Lot</label><select id="nLot">${lotsBase().map(([l, n]) => `<option value="${l}" ${l === lotChoisi ? "selected" : ""}>${l} · ${esc(n)}</option>`).join("")}</select>
     <label>Désignation</label><input id="nTit">
     <div class="grille2"><div><label>Unité</label><input id="nU" list="unites" placeholder="m², ml, u, ft…"><datalist id="unites">${["m²", "m³", "ml", "u", "ft", "ens", "kg"].map(u => `<option value="${u}">`).join("")}</datalist></div>
     <div><label>Prix unitaire HT</label><input id="nPu" inputmode="decimal"></div></div>
     <label>Descriptif</label><textarea id="nDesc" style="min-height:160px"></textarea>
     <div class="btns"><button class="btn" id="ok">Ajouter et cocher</button><button class="btn sec" id="ia">${ico("ia")} Proposer un descriptif (Claude)</button><button class="btn sec" id="ann">Annuler</button></div>`, true);
+  let ou = "affaire";
+  tous("[data-ou]", b => b.onclick = () => { ou = b.dataset.ou; tous("[data-ou]", x => x.classList.toggle("on", x === b)); });
   $("#ann").onclick = () => fermerFeuille();
   $("#ia").onclick = async () => {
     const titre = $("#nTit").value.trim(); if (!titre) return toast("Indiquez d'abord la désignation");
@@ -279,16 +295,150 @@ function feuilleNouvelArticle(a, phase) {
   $("#ok").onclick = () => {
     const lot = $("#nLot").value, titre = $("#nTit").value.trim();
     if (!titre) return toast("Indiquez la désignation");
-    const n = data.articles.filter(x => x.code.split(".")[0] === lot).length + 1;
-    const art = {id: nouvelId(), code: `${lot}.P${n}`, titre, unite: $("#nU").value.trim() || "u", pu: nb($("#nPu").value), desc: $("#nDesc").value.trim()};
-    data.articles.push(art); enregistrer(art);
-    const d = etatDQE(a, phase); d.sel[art.code] = {on: true, qte: "", metre: "", loc: ""}; enregistrer(a);
+    const d = etatDQE(a, phase), unite = $("#nU").value.trim() || "u", pu = nb($("#nPu").value), desc = $("#nDesc").value.trim();
+    let art;
+    if (ou === "base") {
+      let n = data.articles.filter(x => x.code.split(".")[0] === lot).length + 1;
+      while (data.articles.some(x => x.code === `${lot}.P${n}`)) n++;
+      art = {id: nouvelId(), code: `${lot}.P${n}`, titre, unite, pu, desc};
+      data.articles.push(art); enregistrer(art);
+    } else {
+      // article propre à l'affaire (comme « + Article » dans Dossier AAH)
+      let n = d.extra.filter(x => x.lot === lot).length + 1;
+      while (d.extra.some(x => x.code === `${lot}.A${n}`)) n++;
+      art = {code: `${lot}.A${n}`, lot, titre, unite, pu, desc};
+      d.extra.push(art);
+    }
+    d.sel[art.code] = {on: true, qte: "", metre: "", loc: ""}; enregistrer(a);
     etatVue[phase].ouverts.add(lot); fermerFeuille();
     if (!art.desc) toast("Pensez au descriptif : bouton « Proposer un descriptif »", 5000);
   };
 }
-function dqeRecap(a, phase, tot) {
-  return `<div class="btns"><button class="btn sec" id="xDQE2">${ico("excel")} DQE Excel</button><button class="btn sec" id="xPdf2">${ico("fichier")} DQE PDF</button></div>
+// article ajouté (base ou affaire) : désignation, unité, prix, suppression
+function feuilleModifArticle(a, phase, code) {
+  const d = etatDQE(a, phase), ex = d.extra.find(x => x.code === code), perso = data.articles.find(x => x.code === code), art = ex || perso;
+  if (!art) return;
+  ouvrirFeuille(`<h3>Modifier l'article ${esc(code)}</h3><div class="sous">${ex ? "Article de cette affaire" : "Article ajouté à la base (vaut pour toutes les affaires)"}. Le descriptif se modifie avec le bouton Descriptif.</div>
+    <label>Désignation</label><input id="mTit" value="${esc(art.titre)}">
+    <div class="grille2"><div><label>Unité</label><input id="mU" value="${esc(art.unite || "")}"></div><div><label>Prix unitaire HT</label><input id="mPu" inputmode="decimal" value="${esc(art.pu ?? "")}"></div></div>
+    <div class="btns"><button class="btn" id="ok">Enregistrer</button><button class="btn sec" id="sup">${ico("x")} Supprimer l'article</button><button class="btn sec" id="ann">Annuler</button></div>`, true);
+  $("#ann").onclick = () => fermerFeuille();
+  $("#ok").onclick = () => {
+    const t = $("#mTit").value.trim(); if (!t) return toast("Indiquez la désignation");
+    art.titre = t; art.unite = $("#mU").value.trim() || "u"; art.pu = nb($("#mPu").value);
+    enregistrer(ex ? a : perso); fermerFeuille();
+  };
+  $("#sup").onclick = () => {
+    if (!confirm(ex ? "Supprimer cet article de l'affaire (avec son métré) ?" : "Supprimer cet article de la base ? (les affaires qui l'utilisent le perdront)")) return;
+    if (ex) { d.extra = d.extra.filter(x => x !== ex); delete d.sel[code]; enregistrer(a); } else supprimer("articles", perso.id);
+    fermerFeuille();
+  };
+}
+
+/* ---------------- 2. Métré (comme Dossier AAH : liste des articles cochés à gauche, métré de l'article à droite) */
+function dqeMetre(a, phase, d, V, tot) {
+  const L = lignesDQE(a, phase), nums = numerosDQE(a, phase), q = sansAccent(V.chercheM.toLowerCase());
+  if (!L.length) return `<div class="carte pad"><div class="vide">Aucun article coché : choisissez d'abord les articles dans l'onglet <b>1. Choix des articles</b>.</div></div>`;
+  const garde = x => V.filtreM === "metre" ? x.metre : V.filtreM === "sansmetre" ? !x.metre : V.filtreM === "sansqte" ? !x.q : true;
+  let vis = L.filter(garde);
+  if (q) vis = vis.filter(x => sansAccent((x.art.titre + " " + x.art.code + " " + (nums[x.art.code] || "") + " " + (x.sel.loc || "")).toLowerCase()).includes(q));
+  if (!L.some(x => x.art.code === V.artM)) V.artM = (vis[0] || L[0]).art.code;
+  const cur = L.find(x => x.art.code === V.artM), s = cur.sel, art = cur.art;
+  let liste = "", lot = "";
+  for (const x of vis) {
+    if (x.art.lot !== lot) { lot = x.art.lot; liste += `<div class="m-lot"><b>${lot}</b> ${esc(BT.lots[lot] || "")}</div>`; }
+    liste += `<div class="m-art ${x.art.code === V.artM ? "on" : ""} ${x.q ? "" : "a-saisir"}" data-choixm="${x.art.code}"><span class="code">${esc(numeroAff(a, phase, x.art.code, nums))}</span>
+      <span class="m-tit">${esc(x.art.titre)}</span><span class="m-q" data-mq="${x.art.code}">${x.q ? nbFr(x.q) + " " + esc(x.art.unite) : "à saisir"}</span></div>`;
+  }
+  if (!vis.length) liste = `<div class="vide">Aucun article pour ce filtre.</div>`;
+  const i = vis.findIndex(x => x.art.code === V.artM);
+  return `<div class="barre-outils"><input id="chercheM" placeholder="Rechercher un article, une pièce…" value="${esc(V.chercheM)}">
+    <div class="seg">${FILTRES_METRE.map(([k, t]) => `<button data-fm="${k}" class="${V.filtreM === k ? "on" : ""}">${t}</button>`).join("")}</div>
+    <span class="sous" style="margin-left:auto">${L.length} article(s) coché(s) · ${L.filter(x => !x.q).length} à saisir</span></div>
+    <div class="metre-grille"><div class="carte m-liste">${liste}</div>
+    <div class="carte pad m-saisie">
+      <div class="sous">${esc(BT.lots[art.lot] || "")}</div>
+      <h3 style="margin:2px 0 4px">${esc(numeroAff(a, phase, art.code, nums))} — ${esc(art.titre)}</h3>
+      <div class="sous">Unité : <b>${esc(art.unite)}</b> · PU HT ${euros(cur.pu, 2)}${numeroAff(a, phase, art.code, nums) !== art.code ? ` · article ${esc(art.code)} de la base` : ""}</div>
+      <label>Métré — une ligne par calcul, ex. « Séjour : 2 x 3,50 x 2,50 » (libellé avant « : » facultatif)</label>
+      <div class="metre"><textarea id="mT" spellcheck="false" placeholder="Chambre 1 : 3,20 x 3,10&#10;Chambre 2 : 3,00 x 3,40">${esc(s.metre || "")}</textarea><div id="mR" class="metre-r"></div></div>
+      <div class="grille2"><div><label>ou quantité directe (si aucune ligne de métré)</label><input id="mQ" inputmode="decimal" value="${esc(s.qte ?? "")}"></div>
+      <div><label>Localisation</label><input id="mL" value="${esc(s.locAuto ? "" : (s.loc || ""))}" placeholder="vide = pièces du métré${s.locAuto && s.loc ? " (" + esc(s.loc) + ")" : ""}"></div></div>
+      <div class="m-bilan"><span id="mArt"></span><span id="mDQE"></span></div>
+      <div class="btns"><button class="btn sec" id="mPrec" ${i <= 0 ? "disabled" : ""}>◀ Article précédent</button><button class="btn" id="mSuiv" ${i < 0 || i >= vis.length - 1 ? "disabled" : ""}>Article suivant ▶</button>
+      <button class="btn sec" data-desc="${art.code}">${ico("avp")} Descriptif</button></div>
+      <div class="sous">Enregistrement automatique · Ctrl+Entrée ou Ctrl+↓ = article suivant, Ctrl+↑ = précédent.</div></div></div>`;
+}
+function brancherMetre(a, phase, d, V) {
+  const L = lignesDQE(a, phase); if (!L.length) return;
+  const redessiner = () => { const y = scrollY; vueDQE(phase); scrollTo(0, y); };
+  lier("#chercheM", () => { V.chercheM = $("#chercheM").value; clearTimeout(V.tm); V.tm = setTimeout(() => { redessiner(); const c = $("#chercheM"); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }, 350); }, "oninput");
+  tous("[data-fm]", b => b.onclick = () => { V.filtreM = b.dataset.fm; redessiner(); });
+  tous("[data-desc]", e => e.onclick = () => feuilleDescriptif(a, phase, e.dataset.desc));
+  const code = V.artM, s = d.sel[code], art = articles(a, phase).find(x => x.code === code);
+  if (!s || !art) return;
+  const calc = () => {
+    const r = $("#mT").value.split("\n").map(evalMetre), t = r.reduce((x, y) => x + (y ? y.valeur : 0), 0);
+    $("#mR").innerHTML = r.map(x => x ? (x.erreur ? `<div class="err">?</div>` : `<div>${nbFr(x.valeur)}</div>`) : `<div>&nbsp;</div>`).join("") + `<div class="tot">Total : ${nbFr(t)} ${esc(art.unite)}</div>`;
+  };
+  const bilan = () => {
+    const x = lignesDQE(a, phase).find(l => l.art.code === code), tot = totauxDQE(a, phase);
+    $("#mArt").innerHTML = x ? `Article : ${nbFr(x.q)} ${esc(art.unite)} × ${euros(x.pu, 2)} = <b>${euros(x.montant, 2)}</b> HT` : "";
+    $("#mDQE").innerHTML = `DQE : <b>${euros(tot.ht, 2)}</b> HT — ${euros(tot.ttc, 2)} TTC`;
+    const m = document.querySelector(`[data-mq="${CSS.escape(code)}"]`);
+    if (m && x) { m.textContent = x.q ? `${nbFr(x.q)} ${art.unite}` : "à saisir"; m.parentElement.classList.toggle("a-saisir", !x.q); }
+  };
+  const sauver = () => {
+    s.metre = $("#mT").value.replace(/\s+$/, ""); s.qte = $("#mQ").value.trim();
+    const loc = $("#mL").value.trim();
+    if (loc) { s.loc = loc; s.locAuto = false; }
+    else { const libs = [...new Set(s.metre.split("\n").map(evalMetre).filter(x => x && x.lib).map(x => x.lib))]; s.loc = libs.join(", "); s.locAuto = true; }
+    enregistrer(a); bilan();
+  };
+  const plusTard = () => { clearTimeout(V.ts); V.ts = setTimeout(sauver, 400); };
+  $("#mT").oninput = () => { calc(); plusTard(); };
+  $("#mQ").oninput = plusTard; $("#mL").oninput = plusTard;
+  $("#mT").onscroll = () => $("#mR").scrollTop = $("#mT").scrollTop;
+  calc(); bilan();
+  const aller = sens => {
+    clearTimeout(V.ts); sauver();
+    const codes = [...document.querySelectorAll("[data-choixm]")].map(e => e.dataset.choixm), k = codes.indexOf(code) + sens;
+    if (k < 0 || k >= codes.length) return;
+    V.artM = codes[k]; redessiner(); const t = $("#mT"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    const c = document.querySelector(".m-art.on"); if (c) c.scrollIntoView({block: "nearest"});
+  };
+  lier("#mPrec", () => aller(-1)); lier("#mSuiv", () => aller(1));
+  $("#mT").onkeydown = $("#mQ").onkeydown = $("#mL").onkeydown = e => {
+    if (e.ctrlKey && (e.key === "Enter" || e.key === "ArrowDown")) { e.preventDefault(); aller(1); }
+    else if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); aller(-1); }
+  };
+  tous("[data-choixm]", e => e.onclick = () => { clearTimeout(V.ts); sauver(); V.artM = e.dataset.choixm; redessiner(); const t = $("#mT"); if (t && innerWidth > 900) t.focus(); });
+  const c = document.querySelector(".m-art.on"); if (c) c.scrollIntoView({block: "nearest"});
+  if (innerWidth > 900) { const t = $("#mT"); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+}
+
+/* ---------------- 3. Récapitulatif du DQE détaillé */
+function dqeRecap(a, phase, tot, V) {
+  const L = lignesDQE(a, phase), nums = numerosDQE(a, phase), det = V.recapDetail !== false;
+  let corps = "";
+  for (const [l, v] of entreesLots(tot)) {
+    corps += `<tr class="lot"><td>${l}</td><td colspan="${det ? 4 : 1}">${esc(BT.lots[l] || "")}</td><td class="num">${euros(v.ht, 2)}</td></tr>`;
+    if (!det) continue;
+    for (const x of L.filter(y => y.art.lot === l))
+      corps += `<tr class="clic ${x.q ? "" : "a-saisir"}" data-versm="${x.art.code}" title="Aller au métré"><td>${esc(numeroAff(a, phase, x.art.code, nums))}</td><td>${esc(x.art.titre)}${x.sel.loc ? `<div class="sous">Localisation : ${esc(x.sel.loc)}</div>` : ""}</td>
+        <td>${esc(x.art.unite)}</td><td class="num">${x.q ? nbFr(x.q) : "à saisir"}</td><td class="num">${euros(x.pu, 2)}</td><td class="num">${euros(x.montant, 2)}</td></tr>`;
+    corps += `<tr class="st"><td></td><td colspan="4">Sous-total lot ${l}</td><td class="num">${euros(v.ht, 2)}</td></tr>`;
+  }
+  const aSaisir = L.filter(x => !x.q).length;
+  return `<div class="btns"><button class="btn sec" id="xDQE2">${ico("excel")} DQE Excel</button><button class="btn sec" id="xPdf2">${ico("fichier")} DQE PDF</button>
+    <div class="seg" style="margin-left:auto"><button data-recd="1" class="${det ? "on" : ""}">Tout déplier</button><button data-recd="0" class="${det ? "" : "on"}">Lots seulement</button></div></div>
+    ${aSaisir ? `<div class="alerte">${aSaisir} article(s) coché(s) sans quantité (en rouge) : cliquez dessus pour saisir le métré.</div>` : ""}
+    ${det ? `<div class="sous" style="margin-bottom:6px">Clic sur un article = aller à son métré.</div>` : ""}
+    <div class="carte"><div class="defile"><table class="tableau dqe"><thead><tr><th>N°</th><th>${det ? "Désignation" : "Lot"}</th>${det ? `<th>U</th><th class="num">Quantité</th><th class="num">PU HT</th>` : ""}<th class="num">Montant HT</th></tr></thead>
+    <tbody>${corps || `<tr><td colspan="6" class="vide">Aucun article coché.</td></tr>`}</tbody>
+    <tfoot><tr><td colspan="${det ? 5 : 2}">Total HT</td><td class="num">${euros(tot.ht, 2)}</td></tr><tr><td colspan="${det ? 5 : 2}">TVA ${nbFr(tot.taux_tva * 100)} %</td><td class="num">${euros(tot.tva, 2)}</td></tr>
+    <tr><td colspan="${det ? 5 : 2}"><b>Total TTC</b></td><td class="num"><b>${euros(tot.ttc, 2)}</b></td></tr></tfoot></table></div></div>
+    <h3 class="h3">Récapitulatif par lot</h3>
     <div class="carte"><table class="tableau"><thead><tr><th>Lot</th><th class="num">Montant HT</th><th class="num">TVA ${nbFr(tot.taux_tva * 100)} %</th><th class="num">Montant TTC</th></tr></thead><tbody>
     ${entreesLots(tot).map(([l, v]) => `<tr><td><b>${l}</b> ${esc(BT.lots[l] || "")}</td><td class="num">${euros(v.ht, 2)}</td><td class="num">${euros(v.tva, 2)}</td><td class="num">${euros(v.ttc, 2)}</td></tr>`).join("") || `<tr><td colspan="4" class="vide">Aucun article coché.</td></tr>`}
     </tbody><tfoot><tr><td>Total</td><td class="num">${euros(tot.ht, 2)}</td><td class="num">${euros(tot.tva, 2)}</td><td class="num"><b>${euros(tot.ttc, 2)}</b></td></tr></tfoot></table></div>`;
