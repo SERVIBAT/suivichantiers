@@ -80,7 +80,8 @@ ACT  : consultation (entreprises consultées, envoi, offres, entreprises retenue
        contrats (marchés), estimation par lot.
 DET  : suivi financier (situations, avenants, paiements) et lien avec la fiche
        de suivi du chantier (menu Chantier).
-Base d'articles : prix et descriptifs valables pour toutes les affaires.
+Base d'articles : désignation (nom), prix et descriptifs valables pour toutes les affaires.
+       Nom modifiable directement dans le tableau (« renommé ») ; case vidée = nom d'origine.
 
 SAUVEGARDE
  - L'application télécharge un ZIP de ses données une fois par semaine

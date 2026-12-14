@@ -5,13 +5,13 @@ const BT = window.BASE_TT;
 const LOT_AVPS_BASE = {"00": "02", "01": "01", "02": "04", "03": "05", "04": "06", "05": "07", "06": "08", "07": "09", "08": "10", "09": "11", "10": "12", "11": "13", "12": "14", "13": "15", "14": "16", "15": "17", "16": "18", "17": "19", "18": "20", "19": "21", "20": "23"};
 const LOT_CLAUSES = "24";
 const cmpCode = (x, y) => { const a = x.split("."), b = y.split("."); for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; const na = parseInt(a[i], 10), nb_ = parseInt(b[i], 10); if (!isNaN(na) && !isNaN(nb_) && na !== nb_) return na - nb_; if (isNaN(na) !== isNaN(nb_)) return isNaN(na) ? 1 : -1; if (a[i] !== b[i]) return a[i].localeCompare(b[i]); } return 0; };
-function surchBase() { let s = data.surcharges.find(x => x.id === "base"); if (!s) { s = {id: "base", prix: {}, desc: {}}; data.surcharges.push(s); } s.prix = s.prix || {}; s.desc = s.desc || {}; return s; }
+function surchBase() { let s = data.surcharges.find(x => x.id === "base"); if (!s) { s = {id: "base", prix: {}, desc: {}}; data.surcharges.push(s); } s.prix = s.prix || {}; s.desc = s.desc || {}; s.titre = s.titre || {}; return s; }
 // tous les articles disponibles pour une affaire (base + articles ajoutés + articles repris de l'AVPS)
 function articles(a, phase) {
   const s = surchBase(), extra = ((a && a[phase]) || {}).extra || [];
   const perso = data.articles.map(x => Object.assign({type: "ligne", perso: true}, x));
   const liste = [...BT.articles.filter(x => x.code.split(".")[0] !== LOT_CLAUSES), ...perso, ...extra.map(x => Object.assign({type: "ligne", extra: true}, x))]
-    .map(x => Object.assign({}, x, {lot: x.code.split(".")[0], pu: s.prix[x.code] ?? x.pu, desc: s.desc[x.code] ?? x.desc ?? ""}));
+    .map(x => Object.assign({}, x, {lot: x.code.split(".")[0], titre: s.titre[x.code] || x.titre, titre_base: x.titre, pu: s.prix[x.code] ?? x.pu, desc: s.desc[x.code] ?? x.desc ?? ""}));
   return liste.sort((x, y) => cmpCode(x.code, y.code));
 }
 // les clés "10"…"23" passent sinon avant "01"…"09" (ordre des objets JavaScript) : on trie par numéro
