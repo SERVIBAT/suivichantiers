@@ -51,6 +51,9 @@ AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
         2. Métré : liste des articles cochés à gauche (en rouge = à saisir), métré
            de l'article à droite (« Séjour : 2 x 3,50 x 2,50 », résultat en direct),
            ou quantité directe, localisation (vide = pièces du métré) ;
+           Ligne qui commence par x, /, + ou - : elle reprend le résultat de la ligne
+           du dessus (ex. « 3,20 + 4,10 + 2,50 » puis « x 2,50 » = 24,50) ; la ligne
+           du dessus est alors affichée en gris et n'est plus comptée dans le total.
            enregistrement automatique ; Ctrl+Entrée (ou Entrée dans la quantité
            directe) = article suivant, la quantité est enregistrée.
         3. Récap DQE détaillé : par lot, chaque article (n°, localisation, quantité,

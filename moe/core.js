@@ -53,6 +53,33 @@ function evalMetre(ligne) {
   try { const v = Function(`"use strict";return (${expr})`)(); return {lib, valeur: isFinite(v) ? v : 0, erreur: !isFinite(v)}; }
   catch (e) { return {lib, valeur: 0, erreur: true}; }
 }
+// métré complet : une ligne qui commence par un opérateur (x 2,50 · / 2 · + 1,20 · - 0,90 x 2,10)
+// reprend le résultat de la ligne du dessus ; la ligne du dessus n'est alors plus comptée dans le total
+function evalMetreLignes(texte) {
+  const out = [];
+  let prec = null;
+  for (const ligne of String(texte || "").split("\n")) {
+    const r = evalMetre(ligne);
+    if (r) {
+      const corps = String(ligne).replace(/^([^:=]*[A-Za-zÀ-ÿ][^:=]*)[:=]/, "").trim();
+      if (/^[x×X*\/÷+\-]/.test(corps) && prec && !prec.erreur) {
+        const expr = corps.replace(/(\d),(\d)/g, "$1.$2").replace(/[x×X]/g, "*").replace(/÷/g, "/").replace(/\s+/g, "");
+        if (/^[0-9.+\-*/()]+$/.test(expr)) {
+          try { const v = Function(`"use strict";return ((${prec.valeur})${expr})`)(); r.valeur = isFinite(v) ? v : 0; r.erreur = !isFinite(v); }
+          catch (e) { r.valeur = 0; r.erreur = true; }
+        } else { r.valeur = 0; r.erreur = true; }
+        r.suite = true; prec.compte = false;
+        if (!r.lib && prec.lib) r.lib = prec.lib;
+      } else if (/^[x×X*\/÷]/.test(corps)) { r.valeur = 0; r.erreur = true; }
+      prec = r;
+    }
+    out.push(r);
+  }
+  return out;
+}
+const totalMetre = r => r.reduce((t, x) => t + (x && x.compte !== false ? x.valeur : 0), 0);
+// affichage des résultats à droite du métré (ligne reprise par celle du dessous = en gris)
+const resultatsMetre = (r, unite) => r.map(x => x ? (x.erreur ? `<div class="err">?</div>` : `<div class="${x.compte === false ? "repris" : ""}" title="${x.compte === false ? "Repris par la ligne du dessous (non compté)" : ""}">${x.suite ? "→ " : ""}${nbFr(x.valeur)}</div>`) : `<div>&nbsp;</div>`).join("") + `<div class="tot">Total : ${nbFr(totalMetre(r))} ${esc(unite)}</div>`;
 
 /* ======================================================================= icônes */
 const ICO = {

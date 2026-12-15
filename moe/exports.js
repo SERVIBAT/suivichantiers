@@ -27,7 +27,7 @@ function blocsDQE(a, phase, R) {
   const tot = totauxDQE(a, phase), L = lignesDQE(a, phase), out = [], nums = renumActive(a, phase) ? numerosDQE(a, phase) : {};
   for (const [lot] of entreesLots(tot)) {
     out.push({lot, titre: BT.lots[lot] || "", ht: tot.lots[lot].ht, lignes: L.filter(x => x.art.lot === lot).map(x => ({code: nums[x.art.code] || x.art.code, code_base: x.art.code, titre: x.art.titre, unite: x.art.unite,
-      q: x.q, pu: x.pu, montant: x.montant, loc: x.sel.loc || "", desc: x.art.desc, metre: x.lignes.filter(l => l).map((l, i) => ({lib: l.lib, valeur: l.valeur, texte: String(x.sel.metre || "").split("\n").filter(t => t.trim())[i] || ""}))}))});
+      q: x.q, pu: x.pu, montant: x.montant, loc: x.sel.loc || "", desc: x.art.desc, metre: x.lignes.filter(l => l).map((l, i) => ({lib: l.lib, valeur: l.valeur, repris: l.compte === false, texte: String(x.sel.metre || "").split("\n").filter(t => t.trim())[i] || ""}))}))});
   }
   return out;
 }
@@ -72,7 +72,7 @@ function ecrireDQE(ws, blocs, {prix = true, metre = false, tva = 0.085} = {}) {
       if (x.loc) row.height = 28;
       r++;
       if (metre && x.metre && x.metre.length) for (const m of x.metre) {
-        const mr = ws.getRow(r); mr.getCell(2).value = "    " + m.texte; mr.getCell(4).value = m.valeur; mr.getCell(4).numFmt = fmtQ;
+        const mr = ws.getRow(r); mr.getCell(2).value = "    " + m.texte + (m.repris ? "   (repris ligne suivante)" : ""); mr.getCell(4).value = m.valeur; mr.getCell(4).numFmt = fmtQ;
         mr.getCell(2).font = mr.getCell(4).font = {italic: true, size: 9, color: {argb: GRIS}}; r++;
       }
     }

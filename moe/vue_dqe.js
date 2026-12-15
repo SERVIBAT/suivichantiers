@@ -42,8 +42,8 @@ function etatDQE(a, phase) {
   return d;
 }
 function qteArticle(s) {
-  const lignes = String(s.metre || "").split("\n").map(evalMetre).filter(Boolean);
-  if (lignes.some(l => l.valeur || l.erreur)) return {q: lignes.reduce((t, l) => t + l.valeur, 0), metre: true, lignes};
+  const lignes = evalMetreLignes(s.metre).filter(Boolean);
+  if (lignes.some(l => l.valeur || l.erreur)) return {q: totalMetre(lignes), metre: true, lignes};
   return {q: nb(s.qte), metre: false, lignes: []};
 }
 // lignes chiffrées d'une phase : [{art, sel, q, pu, montant}]
@@ -249,9 +249,7 @@ function feuilleMetre(a, phase, code) {
     <div><label>Localisation</label><input id="mL" value="${esc(s.loc || "")}" placeholder="vide = pièces du métré"></div></div>
     <div class="btns"><button class="btn" id="ok">Enregistrer</button><button class="btn sec" id="ann">Annuler</button></div>`, true);
   const calc = () => {
-    const ls = $("#mT").value.split("\n"), r = ls.map(evalMetre);
-    const t = r.reduce((x, y) => x + (y ? y.valeur : 0), 0);
-    $("#mR").innerHTML = r.map(x => x ? (x.erreur ? `<div class="err">?</div>` : `<div>${nbFr(x.valeur)}</div>`) : `<div>&nbsp;</div>`).join("") + `<div class="tot">Total : ${nbFr(t)} ${esc(art.unite)}</div>`;
+    $("#mR").innerHTML = resultatsMetre(evalMetreLignes($("#mT").value), art.unite);
   };
   $("#mT").oninput = calc; calc();
   $("#mT").onscroll = () => $("#mR").scrollTop = $("#mT").scrollTop;
@@ -259,7 +257,7 @@ function feuilleMetre(a, phase, code) {
   $("#ok").onclick = () => {
     s.metre = $("#mT").value.replace(/\s+$/, ""); s.qte = $("#mQ").value.trim();
     let loc = $("#mL").value.trim();
-    if (!loc) { const libs = [...new Set(s.metre.split("\n").map(evalMetre).filter(x => x && x.lib).map(x => x.lib))]; if (libs.length) loc = libs.join(", "); }
+    if (!loc) { const libs = [...new Set(evalMetreLignes(s.metre).filter(x => x && x.lib).map(x => x.lib))]; if (libs.length) loc = libs.join(", "); }
     s.loc = loc; enregistrer(a); fermerFeuille();
   };
   setTimeout(() => $("#mT").focus(), 80);
@@ -383,7 +381,7 @@ function dqeMetre(a, phase, d, V, tot) {
       <div class="sous">${esc(BT.lots[art.lot] || "")}</div>
       <h3 style="margin:2px 0 4px">${esc(numeroAff(a, phase, art.code, nums))} — ${esc(art.titre)}</h3>
       <div class="sous">Unité : <b>${esc(art.unite)}</b> · PU HT ${euros(cur.pu, 2)}${numeroAff(a, phase, art.code, nums) !== art.code ? ` · article ${esc(art.code)} de la base` : ""}</div>
-      <label>Métré — une ligne par calcul, ex. « Séjour : 2 x 3,50 x 2,50 » (libellé avant « : » facultatif)</label>
+      <label>Métré — une ligne par calcul, ex. « Séjour : 2 x 3,50 x 2,50 » (libellé avant « : » facultatif) ; une ligne qui commence par x, /, + ou − reprend le résultat de la ligne du dessus (ex. « 3,20 + 4,10 » puis « x 2,50 »)</label>
       <div class="metre"><textarea id="mT" spellcheck="false" placeholder="Chambre 1 : 3,20 x 3,10&#10;Chambre 2 : 3,00 x 3,40">${esc(s.metre || "")}</textarea><div id="mR" class="metre-r"></div></div>
       <div class="grille2"><div><label>ou quantité directe (si aucune ligne de métré)</label><input id="mQ" inputmode="decimal" value="${esc(s.qte ?? "")}"></div>
       <div><label>Localisation</label><input id="mL" value="${esc(s.locAuto ? "" : (s.loc || ""))}" placeholder="vide = pièces du métré${s.locAuto && s.loc ? " (" + esc(s.loc) + ")" : ""}"></div></div>
@@ -401,8 +399,7 @@ function brancherMetre(a, phase, d, V) {
   const code = V.artM, s = d.sel[code], art = articles(a, phase).find(x => x.code === code);
   if (!s || !art) return;
   const calc = () => {
-    const r = $("#mT").value.split("\n").map(evalMetre), t = r.reduce((x, y) => x + (y ? y.valeur : 0), 0);
-    $("#mR").innerHTML = r.map(x => x ? (x.erreur ? `<div class="err">?</div>` : `<div>${nbFr(x.valeur)}</div>`) : `<div>&nbsp;</div>`).join("") + `<div class="tot">Total : ${nbFr(t)} ${esc(art.unite)}</div>`;
+    $("#mR").innerHTML = resultatsMetre(evalMetreLignes($("#mT").value), art.unite);
   };
   // après une synchronisation OneDrive, les fiches sont remplacées par de nouvelles copies sans redessiner la page
   // (le curseur est dans le métré) : on retrouve toujours la fiche actuelle avant d'enregistrer, sinon la saisie est perdue
@@ -423,7 +420,7 @@ function brancherMetre(a, phase, d, V) {
     s2.metre = $("#mT").value.replace(/\s+$/, ""); s2.qte = $("#mQ").value.trim();
     const loc = $("#mL").value.trim();
     if (loc) { s2.loc = loc; s2.locAuto = false; }
-    else { const libs = [...new Set(s2.metre.split("\n").map(evalMetre).filter(x => x && x.lib).map(x => x.lib))]; s2.loc = libs.join(", "); s2.locAuto = true; }
+    else { const libs = [...new Set(evalMetreLignes(s2.metre).filter(x => x && x.lib).map(x => x.lib))]; s2.loc = libs.join(", "); s2.locAuto = true; }
     enregistrer(a2); bilan();
   };
   const plusTard = () => { clearTimeout(V.ts); V.ts = setTimeout(sauver, 400); };
