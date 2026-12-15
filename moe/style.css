@@ -436,3 +436,4 @@ a.lien-carte .m-pastilles .pastille{font-size:12px;padding:2px 8px}
 .nom-art{width:100%;min-width:220px;border:1px solid transparent;background:transparent;padding:4px 6px;border-radius:6px;font:inherit}
 .nom-art:hover{border-color:var(--ligne)}.nom-art:focus{border-color:var(--bleu2);background:#fff}
 .nom-art.modif{color:var(--bleu)}
+tr.sup td{color:var(--gris,#888);text-decoration:line-through}tr.sup td:last-child{text-decoration:none}

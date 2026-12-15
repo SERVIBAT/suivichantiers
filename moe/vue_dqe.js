@@ -5,17 +5,30 @@ const BT = window.BASE_TT;
 const LOT_AVPS_BASE = {"00": "02", "01": "01", "02": "04", "03": "05", "04": "06", "05": "07", "06": "08", "07": "09", "08": "10", "09": "11", "10": "12", "11": "13", "12": "14", "13": "15", "14": "16", "15": "17", "16": "18", "17": "19", "18": "20", "19": "21", "20": "23"};
 const LOT_CLAUSES = "24";
 const cmpCode = (x, y) => { const a = x.split("."), b = y.split("."); for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; const na = parseInt(a[i], 10), nb_ = parseInt(b[i], 10); if (!isNaN(na) && !isNaN(nb_) && na !== nb_) return na - nb_; if (isNaN(na) !== isNaN(nb_)) return isNaN(na) ? 1 : -1; if (a[i] !== b[i]) return a[i].localeCompare(b[i]); } return 0; };
-function surchBase() { let s = data.surcharges.find(x => x.id === "base"); if (!s) { s = {id: "base", prix: {}, desc: {}}; data.surcharges.push(s); } s.prix = s.prix || {}; s.desc = s.desc || {}; s.titre = s.titre || {}; return s; }
+function surchBase() { let s = data.surcharges.find(x => x.id === "base"); if (!s) { s = {id: "base", prix: {}, desc: {}}; data.surcharges.push(s); } s.prix = s.prix || {}; s.desc = s.desc || {}; s.titre = s.titre || {}; s.unite = s.unite || {}; s.masques = s.masques || {}; s.lots = s.lots || {}; s.lotsSup = s.lotsSup || {}; return s; }
+// lots : ceux de la base TOUT TRAVAUX, renommés ou supprimés, + les lots ajoutés (surcharge "base")
+const LOTS_ORIG = Object.assign({}, BT.lots);
+function majLots() {
+  const s = surchBase(), l = Object.assign({}, LOTS_ORIG, s.lots);
+  for (const k of Object.keys(s.lotsSup)) if (k !== LOT_CLAUSES) delete l[k];
+  BT.lots = l;
+}
+// article coché dans au moins une affaire (AVP, PRO-DCE…)
+const codeUtilise = code => (data.affaires || []).some(a => Object.values(a).some(v => v && typeof v === "object" && v.sel && v.sel[code] && v.sel[code].on));
+const articleMasque = (s, x) => !!s.masques[x.code] || !!s.lotsSup[x.code.split(".")[0]];
 // tous les articles disponibles pour une affaire (base + articles ajoutés + articles repris de l'AVPS)
-function articles(a, phase) {
-  const s = surchBase(), extra = ((a && a[phase]) || {}).extra || [];
+function articles(a, phase, avecSupprimes) {
+  majLots();
+  const s = surchBase(), extra = ((a && a[phase]) || {}).extra || [], sel = ((a && a[phase]) || {}).sel || {};
   const perso = data.articles.map(x => Object.assign({type: "ligne", perso: true}, x));
   const liste = [...BT.articles.filter(x => x.code.split(".")[0] !== LOT_CLAUSES), ...perso, ...extra.map(x => Object.assign({type: "ligne", extra: true}, x))]
-    .map(x => Object.assign({}, x, {lot: x.code.split(".")[0], titre: s.titre[x.code] || x.titre, titre_base: x.titre, pu: s.prix[x.code] ?? x.pu, desc: s.desc[x.code] ?? x.desc ?? ""}));
+    .map(x => Object.assign({}, x, {lot: x.code.split(".")[0], titre: s.titre[x.code] || x.titre, titre_base: x.titre, unite: s.unite[x.code] || x.unite, pu: s.prix[x.code] ?? x.pu, desc: s.desc[x.code] ?? x.desc ?? "", masque: !x.extra && articleMasque(s, x)}))
+    // article supprimé de la base : il disparaît, sauf dans les affaires où il est déjà coché
+    .filter(x => !x.masque || avecSupprimes || (sel[x.code] && sel[x.code].on));
   return liste.sort((x, y) => cmpCode(x.code, y.code));
 }
 // les clés "10"…"23" passent sinon avant "01"…"09" (ordre des objets JavaScript) : on trie par numéro
-const lotsBase = () => Object.entries(BT.lots).filter(([l]) => l !== LOT_CLAUSES).sort((x, y) => cmpCode(x[0], y[0]));
+const lotsBase = () => (majLots(), Object.entries(BT.lots)).filter(([l]) => l !== LOT_CLAUSES).sort((x, y) => cmpCode(x[0], y[0]));
 function etatDQE(a, phase) {
   a[phase] = a[phase] || {};
   const d = a[phase]; d.sel = d.sel || {}; d.extra = d.extra || [];
@@ -201,19 +214,21 @@ function dqeArticles(a, phase, d, V) {
   return h;
 }
 function brancherArticles(a, phase, d, V) {
-  const sauver = () => enregistrer(a);
+  // fiche actuelle (une synchronisation OneDrive peut l'avoir remplacée depuis l'affichage)
+  const aF = () => data.affaires.find(x => x.id === a.id) || a, dF = () => etatDQE(aF(), phase);
+  const sauver = () => enregistrer(aF());
   const redessiner = () => { const y = scrollY; vueDQE(phase); scrollTo(0, y); };
   lier("#cherche", () => { V.cherche = $("#cherche").value; clearTimeout(V.t); V.t = setTimeout(() => { redessiner(); const c = $("#cherche"); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }, 350); }, "oninput");
   tous("[data-f]", b => b.onclick = () => { V.filtre = b.dataset.f; redessiner(); });
   lier("#triDQE", () => { V.tri = $("#triDQE").value; redessiner(); }, "onchange");
-  lier("#renum", () => { d.renum = $("#renum").checked; sauver(); toast(d.renum ? "Numéros dans l'ordre (affichage et exports)" : "Numéros de la base conservés"); redessiner(); }, "onchange");
+  lier("#renum", () => { dF().renum = $("#renum").checked; sauver(); toast(d.renum ? "Numéros dans l'ordre (affichage et exports)" : "Numéros de la base conservés"); redessiner(); }, "onchange");
   lier("#tousOuv", () => { const tout = lotsBase().every(([l]) => V.ouverts.has(l)); lotsBase().forEach(([l]) => tout ? V.ouverts.delete(l) : V.ouverts.add(l)); redessiner(); });
   tous("details[data-lotd]", e => e.ontoggle = () => { const l = e.dataset.lotd; if (e.open === V.ouverts.has(l)) return; e.open ? V.ouverts.add(l) : V.ouverts.delete(l); redessiner(); });
-  tous("[data-on]", e => e.onchange = () => { const c = e.dataset.on; d.sel[c] = Object.assign(d.sel[c] || {qte: "", metre: "", loc: ""}, {on: e.checked}); sauver(); redessiner(); });
+  tous("[data-on]", e => e.onchange = () => { const c = e.dataset.on, d = dF(); d.sel[c] = Object.assign(d.sel[c] || {qte: "", metre: "", loc: ""}, {on: e.checked}); sauver(); redessiner(); });
   tous("[data-allerm]", e => e.onclick = () => { V.onglet = "metre"; V.artM = e.dataset.allerm; V.filtreM = "tous"; V.chercheM = ""; vueDQE(phase); scrollTo(0, 0); });
   tous("[data-nvlot]", e => e.onclick = () => feuilleNouvelArticle(a, phase, e.dataset.nvlot));
   tous("[data-modart]", e => e.onclick = ev => { ev.preventDefault(); feuilleModifArticle(a, phase, e.dataset.modart); });
-  tous("[data-pu]", e => e.onchange = () => { const v = e.value.trim(); if (v === "") delete d.sel[e.dataset.pu].pu; else d.sel[e.dataset.pu].pu = nb(v); sauver(); redessiner(); });
+  tous("[data-pu]", e => e.onchange = () => { const v = e.value.trim(), d = dF(); if (v === "") delete d.sel[e.dataset.pu].pu; else d.sel[e.dataset.pu].pu = nb(v); sauver(); redessiner(); });
   tous("[data-metre]", e => e.onclick = () => feuilleMetre(a, phase, e.dataset.metre));
   tous("[data-desc]", e => e.onclick = () => feuilleDescriptif(a, phase, e.dataset.desc));
   lier("#nvArt", () => feuilleNouvelArticle(a, phase));
@@ -276,15 +291,15 @@ Réponds uniquement avec le texte du descriptif.`}], 1500);
   return t.replace(/^["«\s]+|["»\s]+$/g, "");
 }
 function feuilleNouvelArticle(a, phase, lotChoisi) {
-  ouvrirFeuille(`<h3>Nouvel article</h3><div class="sous">Il est coché dans le DQE de cette affaire ; ses quantités se saisissent dans l'onglet 2. Métré.</div>
-    <label>Ajouter à</label><div class="seg large"><button data-ou="affaire" class="on">Cette affaire seulement</button><button data-ou="base">La base (toutes les affaires)</button></div>
+  ouvrirFeuille(`<h3>Nouvel article</h3>${a ? `<div class="sous">Il est coché dans le DQE de cette affaire ; ses quantités se saisissent dans l'onglet 2. Métré.</div>
+    <label>Ajouter à</label><div class="seg large"><button data-ou="affaire" class="on">Cette affaire seulement</button><button data-ou="base">La base (toutes les affaires)</button></div>` : `<div class="sous">Il est ajouté à la base (toutes les affaires).</div>`}
     <label>Lot</label><select id="nLot">${lotsBase().map(([l, n]) => `<option value="${l}" ${l === lotChoisi ? "selected" : ""}>${l} · ${esc(n)}</option>`).join("")}</select>
     <label>Désignation</label><input id="nTit">
     <div class="grille2"><div><label>Unité</label><input id="nU" list="unites" placeholder="m², ml, u, ft…"><datalist id="unites">${["m²", "m³", "ml", "u", "ft", "ens", "kg"].map(u => `<option value="${u}">`).join("")}</datalist></div>
     <div><label>Prix unitaire HT</label><input id="nPu" inputmode="decimal"></div></div>
     <label>Descriptif</label><textarea id="nDesc" style="min-height:160px"></textarea>
-    <div class="btns"><button class="btn" id="ok">Ajouter et cocher</button><button class="btn sec" id="ia">${ico("ia")} Proposer un descriptif (Claude)</button><button class="btn sec" id="ann">Annuler</button></div>`, true);
-  let ou = "affaire";
+    <div class="btns"><button class="btn" id="ok">${a ? "Ajouter et cocher" : "Ajouter à la base"}</button><button class="btn sec" id="ia">${ico("ia")} Proposer un descriptif (Claude)</button><button class="btn sec" id="ann">Annuler</button></div>`, true);
+  let ou = a ? "affaire" : "base";
   tous("[data-ou]", b => b.onclick = () => { ou = b.dataset.ou; tous("[data-ou]", x => x.classList.toggle("on", x === b)); });
   $("#ann").onclick = () => fermerFeuille();
   $("#ia").onclick = async () => {
@@ -295,7 +310,7 @@ function feuilleNouvelArticle(a, phase, lotChoisi) {
   $("#ok").onclick = () => {
     const lot = $("#nLot").value, titre = $("#nTit").value.trim();
     if (!titre) return toast("Indiquez la désignation");
-    const d = etatDQE(a, phase), unite = $("#nU").value.trim() || "u", pu = nb($("#nPu").value), desc = $("#nDesc").value.trim();
+    const d = a ? etatDQE(a, phase) : null, unite = $("#nU").value.trim() || "u", pu = nb($("#nPu").value), desc = $("#nDesc").value.trim();
     let art;
     if (ou === "base") {
       let n = data.articles.filter(x => x.code.split(".")[0] === lot).length + 1;
@@ -309,6 +324,7 @@ function feuilleNouvelArticle(a, phase, lotChoisi) {
       art = {code: `${lot}.A${n}`, lot, titre, unite, pu, desc};
       d.extra.push(art);
     }
+    if (!a) { fermerFeuille(); toast("Article ajouté à la base"); return; }
     d.sel[art.code] = {on: true, qte: "", metre: "", loc: ""}; enregistrer(a);
     etatVue[phase].ouverts.add(lot); fermerFeuille();
     if (!art.desc) toast("Pensez au descriptif : bouton « Proposer un descriptif »", 5000);
@@ -381,19 +397,27 @@ function brancherMetre(a, phase, d, V) {
     const r = $("#mT").value.split("\n").map(evalMetre), t = r.reduce((x, y) => x + (y ? y.valeur : 0), 0);
     $("#mR").innerHTML = r.map(x => x ? (x.erreur ? `<div class="err">?</div>` : `<div>${nbFr(x.valeur)}</div>`) : `<div>&nbsp;</div>`).join("") + `<div class="tot">Total : ${nbFr(t)} ${esc(art.unite)}</div>`;
   };
+  // après une synchronisation OneDrive, les fiches sont remplacées par de nouvelles copies sans redessiner la page
+  // (le curseur est dans le métré) : on retrouve toujours la fiche actuelle avant d'enregistrer, sinon la saisie est perdue
+  const frais = () => {
+    const a2 = data.affaires.find(x => x.id === a.id) || a, d2 = etatDQE(a2, phase);
+    if (!d2.sel[code]) d2.sel[code] = Object.assign({}, s);
+    return {a2, s2: d2.sel[code]};
+  };
   const bilan = () => {
-    const x = lignesDQE(a, phase).find(l => l.art.code === code), tot = totauxDQE(a, phase);
+    const {a2} = frais(), x = lignesDQE(a2, phase).find(l => l.art.code === code), tot = totauxDQE(a2, phase);
     $("#mArt").innerHTML = x ? `Article : ${nbFr(x.q)} ${esc(art.unite)} × ${euros(x.pu, 2)} = <b>${euros(x.montant, 2)}</b> HT` : "";
     $("#mDQE").innerHTML = `DQE : <b>${euros(tot.ht, 2)}</b> HT — ${euros(tot.ttc, 2)} TTC`;
     const m = document.querySelector(`[data-mq="${CSS.escape(code)}"]`);
     if (m && x) { m.textContent = x.q ? `${nbFr(x.q)} ${art.unite}` : "à saisir"; m.parentElement.classList.toggle("a-saisir", !x.q); }
   };
   const sauver = () => {
-    s.metre = $("#mT").value.replace(/\s+$/, ""); s.qte = $("#mQ").value.trim();
+    const {a2, s2} = frais();
+    s2.metre = $("#mT").value.replace(/\s+$/, ""); s2.qte = $("#mQ").value.trim();
     const loc = $("#mL").value.trim();
-    if (loc) { s.loc = loc; s.locAuto = false; }
-    else { const libs = [...new Set(s.metre.split("\n").map(evalMetre).filter(x => x && x.lib).map(x => x.lib))]; s.loc = libs.join(", "); s.locAuto = true; }
-    enregistrer(a); bilan();
+    if (loc) { s2.loc = loc; s2.locAuto = false; }
+    else { const libs = [...new Set(s2.metre.split("\n").map(evalMetre).filter(x => x && x.lib).map(x => x.lib))]; s2.loc = libs.join(", "); s2.locAuto = true; }
+    enregistrer(a2); bilan();
   };
   const plusTard = () => { clearTimeout(V.ts); V.ts = setTimeout(sauver, 400); };
   $("#mT").oninput = () => { calc(); plusTard(); };
@@ -409,7 +433,8 @@ function brancherMetre(a, phase, d, V) {
   };
   lier("#mPrec", () => aller(-1)); lier("#mSuiv", () => aller(1));
   $("#mT").onkeydown = $("#mQ").onkeydown = $("#mL").onkeydown = e => {
-    if (e.ctrlKey && (e.key === "Enter" || e.key === "ArrowDown")) { e.preventDefault(); aller(1); }
+    // Entrée dans la quantité directe ou la localisation = enregistrer et passer à l'article suivant
+    if ((e.ctrlKey || e.target.id !== "mT") && (e.key === "Enter" || (e.ctrlKey && e.key === "ArrowDown"))) { e.preventDefault(); aller(1); }
     else if (e.ctrlKey && e.key === "ArrowUp") { e.preventDefault(); aller(-1); }
   };
   tous("[data-choixm]", e => e.onclick = () => { clearTimeout(V.ts); sauver(); V.artM = e.dataset.choixm; redessiner(); const t = $("#mT"); if (t && innerWidth > 900) t.focus(); });

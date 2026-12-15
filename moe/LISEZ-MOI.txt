@@ -51,7 +51,8 @@ AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
         2. Métré : liste des articles cochés à gauche (en rouge = à saisir), métré
            de l'article à droite (« Séjour : 2 x 3,50 x 2,50 », résultat en direct),
            ou quantité directe, localisation (vide = pièces du métré) ;
-           enregistrement automatique ; Ctrl+Entrée = article suivant.
+           enregistrement automatique ; Ctrl+Entrée (ou Entrée dans la quantité
+           directe) = article suivant, la quantité est enregistrée.
         3. Récap DQE détaillé : par lot, chaque article (n°, localisation, quantité,
            PU, montant), sous-totaux, total HT / TVA / TTC, récapitulatif par lot ;
            « Lots seulement » ; clic sur un article = aller à son métré.
@@ -81,7 +82,12 @@ ACT  : consultation (entreprises consultées, envoi, offres, entreprises retenue
 DET  : suivi financier (situations, avenants, paiements) et lien avec la fiche
        de suivi du chantier (menu Chantier).
 Base d'articles : désignation (nom), prix et descriptifs valables pour toutes les affaires.
-       Nom modifiable directement dans le tableau (« renommé ») ; case vidée = nom d'origine.
+       Nom, unité et prix modifiables directement dans le tableau ; case vidée = valeur d'origine.
+       Supprimer un article (croix) : il n'est plus proposé, les affaires où il est déjà
+       coché le gardent ; bouton « Supprimés » pour le rétablir.
+       Bouton « Lots » : ajouter un lot (numéro suivant : 25, 26…), renommer, supprimer
+       (impossible si un de ses articles est coché dans une affaire), rétablir.
+       « Nouvel article » marche aussi sans affaire choisie (ajouté à la base).
 
 SAUVEGARDE
  - L'application télécharge un ZIP de ses données une fois par semaine
