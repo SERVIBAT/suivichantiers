@@ -438,3 +438,4 @@ a.lien-carte .m-pastilles .pastille{font-size:12px;padding:2px 8px}
 .nom-art.modif{color:var(--bleu)}
 tr.sup td{color:var(--gris,#888);text-decoration:line-through}tr.sup td:last-child{text-decoration:none}
 .metre-r .repris{color:#9aa5b1;font-style:italic}
+.btn.rouge-fond{background:var(--rouge-fond);color:var(--rouge);border-color:var(--rouge)}

@@ -611,6 +611,57 @@ async function appelClaude(contenu, maxTokens = 8000) {
   }
   return (j.content || []).filter(b => b.type === "text").map(b => b.text).join("").trim();
 }
+/* ---------------- dictée au micro + reformulation par Claude, sous une zone de texte */
+// barre d'outils : à placer au-dessus du textarea ; brancherOutilsTexte(id, apresChangement, consigne) l'active
+const outilsTexte = id => `<div class="btns" style="margin:4px 0 6px"><button class="btn sec petit" id="dic_${id}" title="Dicter au micro (le texte s'ajoute à la fin)">🎤 Dicter</button>
+  <button class="btn sec petit" id="ref_${id}" title="Claude réécrit le texte dans un style professionnel, sans rien inventer">✨ Reformuler avec Claude</button>
+  <button class="btn sec petit" id="ann_${id}" style="display:none">↶ Revenir au texte d'avant</button><span class="sous" id="et_${id}" style="align-self:center"></span></div>`;
+let dicteeEnCours = null;
+function brancherOutilsTexte(id, apres, consigne) {
+  const zone = $("#" + id), bDic = $("#dic_" + id), bRef = $("#ref_" + id), bAnn = $("#ann_" + id), etat = $("#et_" + id);
+  if (!zone || !bDic) return;
+  let avant = null;
+  const changer = v => { zone.value = v; apres(v); };
+  // dictée : reconnaissance vocale du navigateur (Chrome, Edge, Safari) ; sinon, le micro du clavier
+  bDic.onclick = () => {
+    if (dicteeEnCours) { dicteeEnCours.stop(); return; }
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!R) return toast("Dictée non disponible dans ce navigateur : utilisez le micro du clavier (Windows : touche Windows + H ; iPhone / iPad : micro du clavier).", 8000);
+    const rec = new R(); rec.lang = "fr-FR"; rec.continuous = true; rec.interimResults = true;
+    const base = zone.value.replace(/\s+$/, ""); let fini = "";
+    rec.onresult = ev => {
+      if (!zone.isConnected) return rec.stop();          // écran changé : on arrête la dictée
+      let prov = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) fini += (fini ? " " : "") + t.trim(); else prov += t;
+      }
+      const ajout = (fini + (prov ? " " + prov : "")).trim();
+      changer(base + (base && ajout ? (base.endsWith("\n") ? "" : " ") : "") + ajout);
+      zone.scrollTop = zone.scrollHeight;
+    };
+    rec.onerror = ev => { if (ev.error === "not-allowed") toast("Micro refusé : autorisez le micro pour ce site dans le navigateur.", 6000); else if (ev.error !== "no-speech" && ev.error !== "aborted") toast("Dictée : " + ev.error, 4000); };
+    rec.onend = () => { dicteeEnCours = null; bDic.textContent = "🎤 Dicter"; bDic.classList.remove("rouge-fond"); etat.textContent = ""; };
+    try { rec.start(); } catch (e) { return toast("Dictée impossible : " + e.message, 5000); }
+    dicteeEnCours = rec; bDic.textContent = "⏹ Arrêter la dictée"; bDic.classList.add("rouge-fond"); etat.textContent = "Parlez… (ponctuation : dites « virgule », « point », « à la ligne »)";
+  };
+  bRef.onclick = async () => {
+    const t = zone.value.trim();
+    if (!t) return toast("Écrivez ou dictez d'abord le texte");
+    if (dicteeEnCours) dicteeEnCours.stop();
+    bRef.disabled = true; etat.textContent = "Claude reformule…";
+    try {
+      const r = await appelClaude([{type: "text", text: `${consigne || "Reformule ce texte de maître d'œuvre dans un style professionnel."}
+Règles : français correct et professionnel, phrases claires, paragraphes courts ; garde TOUS les faits, chiffres, noms et constats ; n'invente rien et n'ajoute aucune information ; corrige les fautes et les tournures orales de la dictée (« virgule », « point », « à la ligne » dits à voix haute = ponctuation ou retour à la ligne). Réponds uniquement par le texte reformulé, en texte simple sans markdown, sans titre ni commentaire.
+
+Texte :
+${t}`}], 3000);
+      if (r) { avant = zone.value; changer(r); bAnn.style.display = ""; toast("Texte reformulé : relisez-le"); }
+    } catch (e) { toast(e.message, 6000); }
+    bRef.disabled = false; etat.textContent = "";
+  };
+  bAnn.onclick = () => { if (avant === null) return; changer(avant); avant = null; bAnn.style.display = "none"; };
+}
 // mise en forme simple d'un texte markdown (titres, listes, gras)
 function markdown(t) {
   const lignes = esc(t).split("\n"), out = []; let liste = false;

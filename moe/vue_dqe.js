@@ -533,7 +533,7 @@ function vueDiagnostic(a) {
   const g = etatDiag(a);
   const sousOng = `<div class="seg large" style="margin-bottom:12px">${[["syn", "1. Synthèse"], ["diag", "2. Diagnostic"], ["photos", "3. Rapport photo"]].map(([k, t]) => `<button data-ongd="${k}" class="${ongletDiag === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <button class="btn" id="xRap" style="margin-left:10px">${ico("word")} Rapport Word (synthèse, diagnostic, photos)</button>`;
-  if (ongletDiag === "syn") return sousOng + `<div class="carte" style="padding:10px"><label style="margin-top:0">Synthèse : contexte, demande du maître d'ouvrage, état général, contraintes</label><textarea id="gS" style="min-height:260px">${esc(g.synthese)}</textarea></div>
+  if (ongletDiag === "syn") return sousOng + `<div class="carte" style="padding:10px"><label style="margin-top:0">Synthèse : contexte, demande du maître d'ouvrage, état général, contraintes</label>${outilsTexte("gS")}<textarea id="gS" style="min-height:260px">${esc(g.synthese)}</textarea></div>
     ${g.diagnostic ? `<div class="carte" style="padding:10px"><label style="margin-top:0">Remarques générales du diagnostic (ancien texte libre, repris dans le rapport)</label><textarea id="gD" style="min-height:140px">${esc(g.diagnostic)}</textarea></div>` : ""}`;
   if (ongletDiag === "photos") {
     const avec = g.pieces.filter(p => p.photo1 || p.photo2).length;
@@ -584,6 +584,7 @@ function brancherDiagnostic(a) {
   if (ongletDiag === "syn") {
     edition = true;
     lier("#gS", () => { g.synthese = $("#gS").value; plusTard(); }, "oninput");
+    brancherOutilsTexte("gS", v => { g.synthese = v; plusTard(); }, "Reformule cette synthèse de visite d'un logement à rénover (rapport de maîtrise d'œuvre : contexte, demande du maître d'ouvrage, état général, contraintes) dans un style professionnel.");
     lier("#gD", () => { g.diagnostic = $("#gD").value; plusTard(); }, "oninput");
     return;
   }

@@ -74,6 +74,8 @@ AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
        phrases types de Dossier AAH à cocher (+ nouvelles phrases), une photo par poste ;
        rapport photo par pièce (2 photos, 3 pièces par page ; pièces ajoutées et
        nommées librement) ; photo de présentation en grand sur la page de garde. Export Word.
+       Synthèse : 🎤 Dicter (micro, Chrome / Edge / Safari) et ✨ Reformuler avec Claude
+       (style professionnel, sans rien inventer ; « Revenir au texte d'avant » pour annuler).
        Exports : DQE Excel (avec ou sans métré), DQE PDF, descriptif Word.
 PC / DP : choix Permis de construire ou Déclaration préalable. PLU et PPRN (PDF) analysés par Claude : hauteur, reculs, emprise,
        stationnement, aspect, prescriptions PPRN, tableau de vérification.
