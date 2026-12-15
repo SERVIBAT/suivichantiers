@@ -198,15 +198,18 @@ const para = (t, o = {}) => new (D().Paragraph)(Object.assign({children: [new (D
 const titreW = (t, niveau = 1) => new (D().Paragraph)({heading: [D().HeadingLevel.HEADING_1, D().HeadingLevel.HEADING_2, D().HeadingLevel.HEADING_3][niveau - 1],
   children: [new (D().TextRun)({text: t, font: "Calibri", bold: true, size: [30, 25, 22][niveau - 1], color: ["17283F", "1F4E8C", "1B2433"][niveau - 1]})], spacing: {before: niveau === 1 ? 300 : 200, after: 100}});
 const textesW = t => String(t || "").split("\n").filter(l => l.trim()).map(l => /^[-•*]\s/.test(l.trim()) ? para(l.trim().replace(/^[-•*]\s*/, ""), {p: {bullet: {level: 0}}}) : para(l.trim(), {p: {alignment: D().AlignmentType.JUSTIFIED}}));
-async function pageDeGarde(a, titre, sous) {
+async function pageDeGarde(a, titre, sous, photo) {
   const X = D(), lg = await logo(), out = [];
   if (lg) out.push(new X.Paragraph({children: [new X.ImageRun({type: "png", data: Uint8Array.from(atob(lg), c => c.charCodeAt(0)), transformation: {width: 220, height: 52}})]}));
-  out.push(new X.Paragraph({spacing: {before: 2200}, children: [new X.TextRun({text: titre, bold: true, size: 44, color: "17283F", font: "Calibri"})]}));
+  out.push(new X.Paragraph({spacing: {before: photo ? 500 : 2200}, children: [new X.TextRun({text: titre, bold: true, size: 44, color: "17283F", font: "Calibri"})]}));
   if (sous) out.push(new X.Paragraph({spacing: {before: 120}, children: [new X.TextRun({text: sous, size: 28, color: "D9650B", font: "Calibri"})]}));
   out.push(new X.Paragraph({spacing: {before: 900}, children: [new X.TextRun({text: a.nom, bold: true, size: 30, font: "Calibri"})]}));
   for (const [k, v] of [["Maître d'ouvrage", a.client.nom], ["Adresse des travaux", [a.adresse_projet, a.commune].filter(Boolean).join(", ")], ["Cadastre", a.cadastre],
     ["Maîtrise d'œuvre", SOCIETE.nom], ["Date", fr(aujourdhui())]].filter(x => x[1]))
     out.push(new X.Paragraph({spacing: {after: 60}, children: [new X.TextRun({text: k + " : ", color: "647184", size: 22, font: "Calibri"}), new X.TextRun({text: v, size: 22, font: "Calibri", bold: true})]}));
+  // photo de présentation (rapport photo) : en grand, en bas de la page de garde
+  if (photo) try { out.push(new X.Paragraph({alignment: X.AlignmentType.CENTER, spacing: {before: 360}, children: [await imageW(photo.chemin, 620, 400)]})); }
+    catch (e) { out.push(para("(photo de présentation non disponible)", {run: {italics: true, size: 18}})); }
   out.push(new X.Paragraph({children: [new X.PageBreak()]}));
   return out;
 }
@@ -268,7 +271,7 @@ async function imageW(chemin, maxL, maxH) {
 // rapport de rénovation : synthèse, diagnostic par poste (comme Dossier AAH), rapport photo (2 photos par pièce, 3 pièces par page)
 async function exporterRapportDiagnostic(a) {
   const g = etatDiag(a), X = D();
-  const enf = await pageDeGarde(a, "SYNTHÈSE, DIAGNOSTIC ET RAPPORT PHOTO", "Avant-projet — rénovation");
+  const enf = await pageDeGarde(a, "SYNTHÈSE, DIAGNOSTIC ET RAPPORT PHOTO", "Avant-projet — rénovation", g.presentation);
   const bordT = {style: X.BorderStyle.SINGLE, size: 4, color: "C9D1DC"}, bords = {top: bordT, bottom: bordT, left: bordT, right: bordT};
   const cellule = (enfants, {largeur, fond, gras} = {}) => new X.TableCell({borders: bords, width: {size: largeur, type: X.WidthType.DXA}, margins: {top: 60, bottom: 60, left: 90, right: 90},
     shading: fond ? {type: X.ShadingType.CLEAR, color: "auto", fill: fond} : undefined, verticalAlign: X.VerticalAlign.CENTER,

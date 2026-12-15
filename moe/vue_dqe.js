@@ -538,6 +538,9 @@ function vueDiagnostic(a) {
   if (ongletDiag === "photos") {
     const avec = g.pieces.filter(p => p.photo1 || p.photo2).length;
     return sousOng + `<div class="info">Une ligne par pièce, deux photos chacune (titres modifiables). Seules les pièces ayant au moins une photo vont dans le rapport (3 pièces par page) — comme dans Dossier AAH.</div>
+      <div class="carte" style="padding:10px;margin-bottom:10px"><b>Photo de présentation</b> <span class="sous">(page de garde du rapport, en grand sous le nom de l'affaire)</span><div style="margin-top:6px">
+        ${g.presentation ? `<span class="ph-diag"><a href="#" data-ouvrir="${esc(g.presentation.chemin)}">${ico("camera")} ${esc(court(g.presentation.nom, 40))}</a></span> <button class="btn sec petit" id="ajPres">Changer</button> <button class="btn sec petit" id="retPres" title="Retirer la photo de présentation">${ico("x")} Retirer</button>`
+          : `<button class="btn sec petit" id="ajPres">${ico("camera")} Ajouter la photo de présentation</button>`}</div></div>
       <div class="barre-outils"><input id="nvPiece" list="piecesDiag" placeholder="Pièce (ex. SEJOUR)" style="max-width:240px"><datalist id="piecesDiag">${PIECES_DIAG.map(x => `<option value="${x}">`).join("")}</datalist>
       <button class="btn sec petit" id="ajPiece">${ico("plus")} Ajouter la pièce</button><button class="btn sec petit" id="supVides">Supprimer les pièces sans photo</button>
       <span class="sous" style="margin-left:auto">${g.pieces.length} pièce(s) dont ${avec} avec photo(s) → ${Math.max(1, Math.ceil(avec / 3))} page(s)</span></div>
@@ -593,6 +596,11 @@ function brancherDiagnostic(a) {
     tous("[data-suppi]", b => b.onclick = () => { const p = g.pieces[+b.dataset.suppi]; if ((p.photo1 || p.photo2) && !confirm(`Supprimer la pièce « ${p.titre} » et ses photos du rapport ? (elles restent dans OneDrive)`)) return; g.pieces.splice(+b.dataset.suppi, 1); enregistrer(a); redessiner(); });
     tous("[data-monp]", b => b.onclick = () => { const [i, s] = b.dataset.monp.split("|").map(Number), k = i + s; if (k < 0 || k >= g.pieces.length) return; [g.pieces[i], g.pieces[k]] = [g.pieces[k], g.pieces[i]]; enregistrer(a); redessiner(); });
     tous("[data-retph]", b => b.onclick = () => { const [i, n] = b.dataset.retph.split("|"); g.pieces[+i]["photo" + n] = null; enregistrer(a); redessiner(); });
+    lier("#ajPres", async () => {
+      const [f] = await choisirFichiers({accept: "image/*", multiple: false}); if (!f) return;
+      try { g.presentation = await envoyerPhotoDiag(a, f, "PRESENTATION"); enregistrer(a); redessiner(); } catch (e) { toast(e.message, 6000); }
+    });
+    lier("#retPres", () => { g.presentation = null; enregistrer(a); redessiner(); });
     tous("[data-ajph]", b => b.onclick = async () => {
       const [i, n] = b.dataset.ajph.split("|"), [f] = await choisirFichiers({accept: "image/*", multiple: false}); if (!f) return;
       try { g.pieces[+i]["photo" + n] = await envoyerPhotoDiag(a, f, `${g.pieces[+i].titre} ${n}`); enregistrer(a); redessiner(); } catch (e) { toast(e.message, 6000); }
