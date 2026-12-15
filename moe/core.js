@@ -127,6 +127,26 @@ const STATUTS_M = {"": ["À faire", "p-gris"], cours: ["En cours", "p-bleu"], fa
 const COLL = ["affaires", "articles", "surcharges", "entreprises", "pieces", "consultations", "operations", "suivis", "parametres"];
 const CLE = {data: "moe_donnees", sale: "moe_a_envoyer", synchro: "moe_derniere_synchro", reglages: "moe_reglages", affaire: "moe_affaire", sc: "sc_reglages"};
 let data = vide(), versionLocale = 0;
+// après une synchronisation, les données reçues sont recopiées DANS les fiches déjà en mémoire (même objet, même id) :
+// les écrans ouverts (métré, rapport photo, saisie en cours…) continuent d'écrire dans les bonnes fiches
+const objetSimple = x => x && typeof x === "object" && !Array.isArray(x);
+function recopierDans(ancien, neuf) {
+  for (const k of Object.keys(ancien)) if (!(k in neuf)) delete ancien[k];
+  for (const [k, v] of Object.entries(neuf)) {
+    if (objetSimple(v) && objetSimple(ancien[k])) recopierDans(ancien[k], v);
+    else if (Array.isArray(v) && Array.isArray(ancien[k]) && v.every(objetSimple) && v.length && v.every(x => "id" in x)) ancien[k] = fusionListe(ancien[k], v);
+    else ancien[k] = v;
+  }
+  return ancien;
+}
+function fusionListe(ancienne, neuve) {
+  const parId = new Map(ancienne.filter(objetSimple).map(x => [x.id, x]));
+  return neuve.map(x => parId.has(x.id) ? recopierDans(parId.get(x.id), x) : x);
+}
+function remplacerData(neuf) {
+  if (!objetSimple(data) || !objetSimple(neuf)) { data = neuf; return; }
+  recopierDans(data, neuf);
+}
 function vide() { const d = {version: 1, supprimes: {}}; for (const c of COLL) d[c] = []; return d; }
 function completer(d) { d = d || {}; for (const c of COLL) if (!Array.isArray(d[c])) d[c] = []; d.supprimes = d.supprimes || {}; return d; }
 function lireLocal() { try { data = completer(JSON.parse(localStorage.getItem(CLE.data))); } catch (e) { data = vide(); } }
@@ -223,15 +243,15 @@ async function synchroniser(manuel) {
         const m = await meta.json(); etag = m.eTag;
         distant = completer(await (await fetch(m["@microsoft.graph.downloadUrl"], {cache: "no-store"})).json());
       } else if (meta.status !== 404) throw new Error("OneDrive : erreur " + meta.status);
-      if (etag && !aEnvoyer()) { data = distant; break; }
+      if (etag && !aEnvoyer()) { remplacerData(distant); break; }
       const v0 = versionLocale;
       const fusion = fusionner(distant, JSON.parse(JSON.stringify(data)));
       const rep = await graph("PUT", `/me/drive/root:/${fichierBase()}:/content`, JSON.stringify(fusion),
         Object.assign({"Content-Type": "application/json"}, etag ? {"If-Match": etag} : {}));
       if (rep.status === 412) continue;
       if (!rep.ok) throw new Error("OneDrive : enregistrement refusé (" + rep.status + ")");
-      if (versionLocale === v0) { data = fusion; localStorage.setItem(CLE.sale, "0"); }
-      else { data = fusionner(fusion, data); programmerSynchro(1500); }
+      if (versionLocale === v0) { remplacerData(fusion); localStorage.setItem(CLE.sale, "0"); }
+      else { remplacerData(fusionner(fusion, data)); programmerSynchro(1500); }
       break;
     }
     ecrireLocal(); localStorage.setItem(CLE.synchro, horodatage()); derniereErreur = "";
