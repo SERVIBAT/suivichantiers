@@ -154,6 +154,7 @@ function vueDQE(phase) {
   if (V.onglet === "recap") {
     lier("#xDQE2", () => exporterAvecAttente(() => exporterDQEExcel(a, phase), "DQE")); lier("#xPdf2", () => exporterAvecAttente(() => exporterDQEPdf(a, phase), "PDF"));
     tous("[data-recd]", b => b.onclick = () => { V.recapDetail = b.dataset.recd === "1"; vueDQE(phase); });
+    tous("[data-fr]", b => b.onclick = () => { V.filtreR = b.dataset.fr; vueDQE(phase); });
     tous("[data-versm]", r => r.onclick = () => { V.onglet = "metre"; V.artM = r.dataset.versm; V.filtreM = "tous"; V.chercheM = ""; vueDQE(phase); });
   }
   if (V.onglet === "diag") brancherDiagnostic(a);
@@ -464,20 +465,27 @@ function brancherMetre(a, phase, d, V) {
 
 /* ---------------- 3. Récapitulatif du DQE détaillé */
 function dqeRecap(a, phase, tot, V) {
-  const L = lignesDQE(a, phase), nums = numerosDQE(a, phase), det = V.recapDetail !== false;
+  const L = lignesDQE(a, phase), nums = numerosDQE(a, phase), fr = V.filtreR || "tous", det = V.recapDetail !== false || fr !== "tous";
+  // filtre : quantité vide, prix unitaire vide (articles en rouge)
+  const garde = x => fr === "sansqte" ? !x.q : fr === "sanspu" ? !x.pu : fr === "manque" ? !x.q || !x.pu : true;
   let corps = "";
   for (const [l, v] of entreesLots(tot)) {
+    const vis = L.filter(y => y.art.lot === l && garde(y));
+    if (fr !== "tous" && !vis.length) continue;
     corps += `<tr class="lot"><td>${l}</td><td colspan="${det ? 4 : 1}">${esc(BT.lots[l] || "")}</td><td class="num">${euros(v.ht, 2)}</td></tr>`;
     if (!det) continue;
-    for (const x of L.filter(y => y.art.lot === l))
-      corps += `<tr class="clic ${x.q ? "" : "a-saisir"}" data-versm="${x.art.code}" title="Aller au métré"><td>${esc(numeroAff(a, phase, x.art.code, nums))}</td><td>${esc(x.art.titre)}${x.sel.loc ? `<div class="sous">Localisation : ${esc(x.sel.loc)}</div>` : ""}</td>
-        <td>${esc(x.art.unite)}</td><td class="num">${x.q ? nbFr(x.q) : "à saisir"}</td><td class="num">${euros(x.pu, 2)}</td><td class="num">${euros(x.montant, 2)}</td></tr>`;
-    corps += `<tr class="st"><td></td><td colspan="4">Sous-total lot ${l}</td><td class="num">${euros(v.ht, 2)}</td></tr>`;
+    for (const x of vis)
+      corps += `<tr class="clic ${x.q && x.pu ? "" : "a-saisir"}" data-versm="${x.art.code}" title="${x.pu ? "Aller au métré" : "Prix unitaire vide : à saisir dans l'onglet 1. Choix des articles ou la Base d'articles"}"><td>${esc(numeroAff(a, phase, x.art.code, nums))}</td><td>${esc(x.art.titre)}${x.sel.loc ? `<div class="sous">Localisation : ${esc(x.sel.loc)}</div>` : ""}</td>
+        <td>${esc(x.art.unite)}</td><td class="num">${x.q ? nbFr(x.q) : "à saisir"}</td><td class="num">${x.pu ? euros(x.pu, 2) : "<b>sans prix</b>"}</td><td class="num">${euros(x.montant, 2)}</td></tr>`;
+    if (fr === "tous") corps += `<tr class="st"><td></td><td colspan="4">Sous-total lot ${l}</td><td class="num">${euros(v.ht, 2)}</td></tr>`;
   }
-  const aSaisir = L.filter(x => !x.q).length;
+  const aSaisir = L.filter(x => !x.q).length, sansPu = L.filter(x => !x.pu).length;
+  const FR = [["tous", "Tous"], ["sansqte", `Quantité vide (${aSaisir})`], ["sanspu", `PU vide (${sansPu})`], ["manque", "Quantité ou PU vide"]];
   return `<div class="btns"><button class="btn sec" id="xDQE2">${ico("excel")} DQE Excel</button><button class="btn sec" id="xPdf2">${ico("fichier")} DQE PDF</button>
-    <div class="seg" style="margin-left:auto"><button data-recd="1" class="${det ? "on" : ""}">Tout déplier</button><button data-recd="0" class="${det ? "" : "on"}">Lots seulement</button></div></div>
-    ${aSaisir ? `<div class="alerte">${aSaisir} article(s) coché(s) sans quantité (en rouge) : cliquez dessus pour saisir le métré.</div>` : ""}
+    <div class="seg"><span class="sous" style="align-self:center;margin-right:4px">Filtre :</span>${FR.map(([k, t]) => `<button data-fr="${k}" class="${fr === k ? "on" : ""}">${t}</button>`).join("")}</div>
+    <div class="seg" style="margin-left:auto"><button data-recd="1" class="${det ? "on" : ""}">Tout déplier</button><button data-recd="0" class="${det ? "" : "on"}" ${fr !== "tous" ? "disabled" : ""}>Lots seulement</button></div></div>
+    ${aSaisir || sansPu ? `<div class="alerte">${[aSaisir ? `${aSaisir} article(s) sans quantité` : "", sansPu ? `${sansPu} article(s) sans prix unitaire` : ""].filter(Boolean).join(" · ")} (en rouge) : cliquez dessus pour aller au métré ; le prix se saisit dans l'onglet 1. Choix des articles.</div>` : ""}
+    ${fr !== "tous" && !corps ? `<div class="carte pad"><div class="vide">Aucun article pour ce filtre.</div></div>` : ""}
     ${det ? `<div class="sous" style="margin-bottom:6px">Clic sur un article = aller à son métré.</div>` : ""}
     <div class="carte"><div class="defile"><table class="tableau dqe"><thead><tr><th>N°</th><th>${det ? "Désignation" : "Lot"}</th>${det ? `<th>U</th><th class="num">Quantité</th><th class="num">PU HT</th>` : ""}<th class="num">Montant HT</th></tr></thead>
     <tbody>${corps || `<tr><td colspan="6" class="vide">Aucun article coché.</td></tr>`}</tbody>

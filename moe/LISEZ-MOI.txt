@@ -61,6 +61,8 @@ AVP  : base TOUT TRAVAUX (Excel = articles et prix, Word = descriptifs).
         3. Récap DQE détaillé : par lot, chaque article (n°, localisation, quantité,
            PU, montant), sous-totaux, total HT / TVA / TTC, récapitulatif par lot ;
            « Lots seulement » ; clic sur un article = aller à son métré.
+           En rouge : article sans quantité ou sans prix unitaire ; filtres
+           Tous / Quantité vide / PU vide / Quantité ou PU vide.
        « Reprendre l'AVPS » : mêmes éléments, mêmes quantités, mêmes prix.
        Filtres : Tous, Cochés, Avec métré, Sans métré, Quantité à saisir ;
        tri par n°, désignation, montant ou localisation ; « Numéros dans l'ordre » :
