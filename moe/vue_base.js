@@ -70,11 +70,12 @@ function feuilleLots() {
   const tous_ = articles(null, "avp", true).filter(x => x.type === "ligne");
   const lots = lotsBase(), sup = Object.keys(s.lotsSup).filter(k => k in LOTS_ORIG).sort(cmpCode);
   const nbArt = l => tous_.filter(x => x.lot === l && !s.masques[x.code]).length;
-  ouvrirFeuille(`<h3>Lots de la base</h3><div class="sous">Renommez un lot directement dans sa case. Un nouveau lot reçoit le numéro suivant ; ajoutez-lui ensuite des articles avec « Nouvel article ».</div>
+  ouvrirFeuille(`<h3>Lots de la base</h3><div class="sous">Renommez un lot directement dans sa case ; ▲ ▼ pour le déplacer (l'ordre vaut pour le choix des articles, le métré, le DQE et les exports ; le lot garde son numéro). Un nouveau lot reçoit le numéro suivant ; ajoutez-lui ensuite des articles avec « Nouvel article ».</div>
     <table class="tableau"><thead><tr><th>N°</th><th>Nom du lot</th><th class="num">Articles</th><th></th></tr></thead><tbody>
-    ${lots.map(([l, n]) => `<tr><td><b>${l}</b></td><td><input data-nomlot="${l}" value="${esc(n)}" class="${l in s.lots && l in LOTS_ORIG ? "modif" : ""}"></td><td class="num">${nbArt(l)}</td>
-      <td class="num"><button class="btn sec petit" data-suplot="${l}" title="Supprimer le lot">${ico("x")}</button></td></tr>`).join("")}
+    ${lots.map(([l, n], k) => `<tr><td><b>${l}</b></td><td><input data-nomlot="${l}" value="${esc(n)}" class="${l in s.lots && l in LOTS_ORIG ? "modif" : ""}"></td><td class="num">${nbArt(l)}</td>
+      <td class="num" style="white-space:nowrap"><button class="btn sec petit" data-monte="${l}" title="Monter" ${k === 0 ? "disabled" : ""}>▲</button> <button class="btn sec petit" data-descend="${l}" title="Descendre" ${k === lots.length - 1 ? "disabled" : ""}>▼</button> <button class="btn sec petit" data-suplot="${l}" title="Supprimer le lot">${ico("x")}</button></td></tr>`).join("")}
     </tbody></table>
+    ${s.ordreLots.length ? `<div class="pad-s"><button class="btn sec petit" id="ordreNum">Remettre dans l'ordre des numéros</button></div>` : ""}
     ${sup.length ? `<label>Lots supprimés</label><div>${sup.map(l => `<button class="btn sec petit" data-retlot="${l}">Rétablir ${l} · ${esc(s.lots[l] || LOTS_ORIG[l])}</button>`).join(" ")}</div>` : ""}
     <label>Nouveau lot</label><div style="display:flex;gap:8px"><input id="nvLotNom" placeholder="Nom du lot (ex. CLIMATISATION)"><button class="btn" id="nvLotOk">${ico("plus")} Ajouter</button></div>
     <div class="btns"><button class="btn sec" id="ann">Fermer</button></div>`, true);
@@ -95,6 +96,14 @@ function feuilleLots() {
     if (lotBase === l) lotBase = "";
     enregistrer(s); toast("Lot supprimé"); feuilleLots();
   });
+  const deplacer = (l, sens) => {
+    const o = lots.map(([x]) => x), i = o.indexOf(l), j = i + sens;
+    if (j < 0 || j >= o.length) return;
+    [o[i], o[j]] = [o[j], o[i]]; s.ordreLots = o; enregistrer(s); feuilleLots();
+  };
+  tous("[data-monte]", e => e.onclick = () => deplacer(e.dataset.monte, -1));
+  tous("[data-descend]", e => e.onclick = () => deplacer(e.dataset.descend, 1));
+  lier("#ordreNum", () => { s.ordreLots = []; enregistrer(s); toast("Lots remis dans l'ordre des numéros"); feuilleLots(); });
   tous("[data-retlot]", e => e.onclick = () => { delete s.lotsSup[e.dataset.retlot]; enregistrer(s); toast("Lot rétabli"); feuilleLots(); });
   const ajouter = () => {
     const v = $("#nvLotNom").value.trim().replace(/\s+/g, " ").toUpperCase();

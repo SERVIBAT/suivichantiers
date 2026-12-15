@@ -5,7 +5,14 @@ const BT = window.BASE_TT;
 const LOT_AVPS_BASE = {"00": "02", "01": "01", "02": "04", "03": "05", "04": "06", "05": "07", "06": "08", "07": "09", "08": "10", "09": "11", "10": "12", "11": "13", "12": "14", "13": "15", "14": "16", "15": "17", "16": "18", "17": "19", "18": "20", "19": "21", "20": "23"};
 const LOT_CLAUSES = "24";
 const cmpCode = (x, y) => { const a = x.split("."), b = y.split("."); for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; const na = parseInt(a[i], 10), nb_ = parseInt(b[i], 10); if (!isNaN(na) && !isNaN(nb_) && na !== nb_) return na - nb_; if (isNaN(na) !== isNaN(nb_)) return isNaN(na) ? 1 : -1; if (a[i] !== b[i]) return a[i].localeCompare(b[i]); } return 0; };
-function surchBase() { let s = data.surcharges.find(x => x.id === "base"); if (!s) { s = {id: "base", prix: {}, desc: {}}; data.surcharges.push(s); } s.prix = s.prix || {}; s.desc = s.desc || {}; s.titre = s.titre || {}; s.unite = s.unite || {}; s.masques = s.masques || {}; s.lots = s.lots || {}; s.lotsSup = s.lotsSup || {}; return s; }
+function surchBase() { let s = data.surcharges.find(x => x.id === "base"); if (!s) { s = {id: "base", prix: {}, desc: {}}; data.surcharges.push(s); } s.prix = s.prix || {}; s.desc = s.desc || {}; s.titre = s.titre || {}; s.unite = s.unite || {}; s.masques = s.masques || {}; s.lots = s.lots || {}; s.lotsSup = s.lotsSup || {}; s.ordreLots = s.ordreLots || []; return s; }
+// ordre des lots : celui choisi dans « Lots » (flèches), sinon par numéro ; un lot absent de la liste va à la fin
+function cmpLot(x, y) {
+  const o = surchBase().ordreLots, i = o.indexOf(x), j = o.indexOf(y);
+  if (i >= 0 && j >= 0) return i - j;
+  if (i >= 0 !== j >= 0) return i >= 0 ? -1 : 1;
+  return cmpCode(x, y);
+}
 // lots : ceux de la base TOUT TRAVAUX, renommés ou supprimés, + les lots ajoutés (surcharge "base")
 const LOTS_ORIG = Object.assign({}, BT.lots);
 function majLots() {
@@ -25,10 +32,10 @@ function articles(a, phase, avecSupprimes) {
     .map(x => Object.assign({}, x, {lot: x.code.split(".")[0], titre: s.titre[x.code] || x.titre, titre_base: x.titre, unite: s.unite[x.code] || x.unite, pu: s.prix[x.code] ?? x.pu, desc: s.desc[x.code] ?? x.desc ?? "", masque: !x.extra && articleMasque(s, x)}))
     // article supprimé de la base : il disparaît, sauf dans les affaires où il est déjà coché
     .filter(x => !x.masque || avecSupprimes || (sel[x.code] && sel[x.code].on));
-  return liste.sort((x, y) => cmpCode(x.code, y.code));
+  return liste.sort((x, y) => cmpLot(x.lot, y.lot) || cmpCode(x.code, y.code));
 }
 // les clés "10"…"23" passent sinon avant "01"…"09" (ordre des objets JavaScript) : on trie par numéro
-const lotsBase = () => (majLots(), Object.entries(BT.lots)).filter(([l]) => l !== LOT_CLAUSES).sort((x, y) => cmpCode(x[0], y[0]));
+const lotsBase = () => (majLots(), Object.entries(BT.lots)).filter(([l]) => l !== LOT_CLAUSES).sort((x, y) => cmpLot(x[0], y[0]));
 function etatDQE(a, phase) {
   a[phase] = a[phase] || {};
   const d = a[phase]; d.sel = d.sel || {}; d.extra = d.extra || [];
@@ -61,12 +68,12 @@ function numerosDQE(a, phase) {
 }
 const numeroAff = (a, phase, code, nums) => renumActive(a, phase) && nums[code] ? nums[code] : code;
 // lots dans l'ordre (les clés "10", "11"… passeraient sinon avant "01")
-const entreesLots = tot => Object.entries(tot.lots).sort((x, y) => cmpCode(x[0], y[0]));
+const entreesLots = tot => Object.entries(tot.lots).sort((x, y) => cmpLot(x[0], y[0]));
 function totauxDQE(a, phase) {
   const L = lignesDQE(a, phase), t = tauxTVA(a), lots = {};
   for (const x of L) lots[x.art.lot] = (lots[x.art.lot] || 0) + x.montant;
   const out = {lots: {}, ht: 0, tva: 0, taux_tva: t, nbArticles: L.length};
-  for (const [l, ht] of Object.entries(lots).sort((x, y) => cmpCode(x[0], y[0]))) { const ht2 = Math.round(ht * 100) / 100, tv = Math.round(ht2 * t * 100) / 100; out.lots[l] = {ht: ht2, tva: tv, ttc: ht2 + tv}; out.ht += ht2; out.tva += tv; }
+  for (const [l, ht] of Object.entries(lots).sort((x, y) => cmpLot(x[0], y[0]))) { const ht2 = Math.round(ht * 100) / 100, tv = Math.round(ht2 * t * 100) / 100; out.lots[l] = {ht: ht2, tva: tv, ttc: ht2 + tv}; out.ht += ht2; out.tva += tv; }
   out.ht = Math.round(out.ht * 100) / 100; out.tva = Math.round(out.tva * 100) / 100; out.ttc = out.ht + out.tva;
   return out;
 }
@@ -611,7 +618,7 @@ function brancherDiagnostic(a) {
 /* ---------------- PRO : plans d'exécution par lot */
 function vuePlansPRO(a) {
   const pl = a.pro.plans = a.pro.plans || {}, tot = totauxDQE(a, "pro");
-  const lots = [...new Set([...Object.keys(tot.lots), ...Object.keys(pl).filter(l => pl[l].length)])].sort(cmpCode);
+  const lots = [...new Set([...Object.keys(tot.lots), ...Object.keys(pl).filter(l => pl[l].length)])].sort(cmpLot);
   return `<div class="info">Classez les plans d'exécution par lot : ils sont rangés dans OneDrive (${esc(dossierAffaire(a))}/PRO-DCE/Plans) et joints au dossier DCE de chaque lot. Les plans « Généraux » vont à toutes les entreprises.</div>
     ${["00", ...lots].map(l => `<div class="carte"><div class="carte-tete"><h3>${l === "00" ? "Plans généraux (tous les lots)" : `${l} · ${esc(BT.lots[l] || "")}`}</h3><button class="btn sec petit" data-ajplan="${l}">${ico("plus")} Plans</button></div>
     ${listeFichiersHtml(pl[l] || [], "supplan-" + l)}</div>`).join("")}`;
