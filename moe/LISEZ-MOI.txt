@@ -88,6 +88,9 @@ DET  : suivi financier (situations, avenants, paiements) et lien avec la fiche
        de suivi du chantier (menu Chantier).
 Base d'articles : désignation (nom), prix et descriptifs valables pour toutes les affaires.
        Nom, unité et prix modifiables directement dans le tableau ; case vidée = valeur d'origine.
+       Un prix changé ici s'applique tout de suite dans l'AVP et le PRO-DCE des affaires
+       (y compris les articles repris de l'AVPS), sauf un prix tapé exprès pour une affaire
+       (case en bleu dans l'AVP : la vider pour reprendre le prix de la base).
        Supprimer un article (croix) : il n'est plus proposé, les affaires où il est déjà
        coché le gardent ; bouton « Supprimés » pour le rétablir.
        Bouton « Lots » : ajouter un lot (numéro suivant : 25, 26…), renommer, supprimer

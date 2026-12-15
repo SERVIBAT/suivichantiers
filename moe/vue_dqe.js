@@ -208,7 +208,7 @@ function dqeArticles(a, phase, d, V) {
           ${on && s.loc ? `<div class="sous">Localisation : ${esc(s.loc)}</div>` : ""}</div>
           <span class="u">${esc(x.unite)}</span>
           ${on ? `<span class="q sous" title="Quantité (onglet 2. Métré)">${qa.q ? nbFr(qa.q) : "—"}</span>
-          <input class="mini pu" data-pu="${x.code}" value="${esc(s.pu ?? x.pu)}" title="Prix unitaire HT"><span class="mt">${l ? euros(l.montant, 2) : ""}</span>
+          <input class="mini pu ${s.pu !== undefined && s.pu !== "" ? "modif" : ""}" data-pu="${x.code}" value="${esc(s.pu ?? x.pu)}" title="${s.pu !== undefined && s.pu !== "" ? `Prix de cette affaire (base : ${nbFr(x.pu)} €) — videz la case pour reprendre le prix de la base` : "Prix unitaire HT (prix de la base)"}"><span class="mt">${l ? euros(l.montant, 2) : ""}</span>
           <button class="btn sec petit" data-allerm="${x.code}" title="Métré de cet article">${ico("edit")}</button>` : `<span class="q"></span><span class="pu sous">${euros(x.pu, 2)}</span><span class="mt"></span><span></span>`}
           <button class="btn sec petit" data-desc="${x.code}" title="Descriptif">${ico("avp")}${x.desc ? "" : "<i class='point-r'></i>"}</button></div>`;
       }
@@ -235,7 +235,17 @@ function brancherArticles(a, phase, d, V) {
   tous("[data-allerm]", e => e.onclick = () => { V.onglet = "metre"; V.artM = e.dataset.allerm; V.filtreM = "tous"; V.chercheM = ""; vueDQE(phase); scrollTo(0, 0); });
   tous("[data-nvlot]", e => e.onclick = () => feuilleNouvelArticle(a, phase, e.dataset.nvlot));
   tous("[data-modart]", e => e.onclick = ev => { ev.preventDefault(); feuilleModifArticle(a, phase, e.dataset.modart); });
-  tous("[data-pu]", e => e.onchange = () => { const v = e.value.trim(), d = dF(); if (v === "") delete d.sel[e.dataset.pu].pu; else d.sel[e.dataset.pu].pu = nb(v); sauver(); redessiner(); });
+  // prix de l'affaire : pris en compte pendant la frappe ; vide ou égal au prix de la base = prix de la base (suit ses modifications)
+  const majPu = e => {
+    const c = e.dataset.pu, v = e.value.trim(), d = dF(), base = (articles(aF(), phase, true).find(x => x.code === c) || {}).pu;
+    if (!d.sel[c]) return;
+    if (v === "" || nb(v) === nb(base)) delete d.sel[c].pu; else d.sel[c].pu = nb(v);
+    sauver();
+  };
+  tous("[data-pu]", e => {
+    e.oninput = () => { clearTimeout(V.tpu); V.tpu = setTimeout(() => { majPu(e); const c = e.dataset.pu, pos = e.selectionStart; redessiner(); const n = document.querySelector(`[data-pu="${CSS.escape(c)}"]`); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (er) {} } }, 500); };
+    e.onchange = () => { clearTimeout(V.tpu); majPu(e); redessiner(); };
+  });
   tous("[data-metre]", e => e.onclick = () => feuilleMetre(a, phase, e.dataset.metre));
   tous("[data-desc]", e => e.onclick = () => feuilleDescriptif(a, phase, e.dataset.desc));
   lier("#nvArt", () => feuilleNouvelArticle(a, phase));
@@ -346,8 +356,14 @@ function feuilleModifArticle(a, phase, code) {
   $("#ann").onclick = () => fermerFeuille();
   $("#ok").onclick = () => {
     const t = $("#mTit").value.trim(); if (!t) return toast("Indiquez la désignation");
+    const avant = nb(art.pu);
     art.titre = t; art.unite = $("#mU").value.trim() || "u"; art.pu = nb($("#mPu").value);
-    enregistrer(ex ? a : perso); fermerFeuille();
+    // le nouveau prix s'applique tout de suite : on retire les prix figés (prix repris de l'AVPS ou ancien prix)
+    for (const af of ex ? [a] : data.affaires || []) for (const ph of ["avp", "pro"]) {
+      const x = ((af[ph] || {}).sel || {})[code];
+      if (x && x.pu !== undefined && x.pu !== "" && (x.origine === "AVPS" || nb(x.pu) === avant)) { delete x.pu; if (af !== a) enregistrer(af); }
+    }
+    enregistrer(ex ? a : perso, a); fermerFeuille();
   };
   $("#sup").onclick = () => {
     if (!confirm(ex ? "Supprimer cet article de l'affaire (avec son métré) ?" : "Supprimer cet article de la base ? (les affaires qui l'utilisent le perdront)")) return;

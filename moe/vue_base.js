@@ -21,7 +21,7 @@ function vueBase() {
       <td class="num"><input class="mini ${pm ? "modif" : ""}" data-prixb="${x.code}" value="${x.pu}"></td>
       <td class="num" style="white-space:nowrap"><button class="btn sec petit" data-descb="${x.code}">${ico("avp")} Descriptif</button> <button class="btn sec petit" data-supb="${x.code}" title="Supprimer l'article de la base">${ico("x")}</button></td></tr>`;
   }).join("");
-  let h = `<div class="info">Prix unitaires et descriptifs de la base <b>TOUT TRAVAUX</b> et des articles que vous ajoutez. Désignation, unité et prix modifiables directement dans le tableau (en bleu = modifié). Une modification ici vaut pour toutes les affaires ; dans une affaire, vous pouvez aussi changer le prix d'un article pour cette affaire seulement.
+  let h = `<div class="info">Prix unitaires et descriptifs de la base <b>TOUT TRAVAUX</b> et des articles que vous ajoutez. Désignation, unité et prix modifiables directement dans le tableau (en bleu = modifié). Une modification ici vaut tout de suite pour toutes les affaires (AVP et PRO-DCE), sauf si un autre prix a été tapé exprès dans une affaire (case en bleu dans l'AVP ; videz-la pour reprendre le prix de la base).
     Un article supprimé n'est plus proposé, mais les affaires où il est déjà coché le gardent ; il peut être rétabli. Bouton <b>Lots</b> : ajouter, renommer ou supprimer des lots.
     ${sansDesc ? `<br><b>${sansDesc}</b> article(s) sans descriptif.` : ""}</div>
     <div class="barre-outils"><input id="chB" placeholder="Rechercher…" value="${esc(chercheBase)}"><select id="lotB"><option value="">Tous les lots</option>${lotsBase().map(([l, n]) => `<option value="${l}" ${l === lotBase ? "selected" : ""}>${l} · ${esc(n)}</option>`).join("")}</select>
@@ -36,9 +36,22 @@ function vueBase() {
   const orig = c => BT.articles.find(x => x.code === c) || {};
   tous("[data-prixb]", e => e.onchange = () => {
     const c = e.dataset.prixb, perso = data.articles.find(x => x.code === c), v = e.value.trim();
+    const avant = nb((tous_.find(x => x.code === c) || {}).pu);
     if (perso) { perso.pu = nb(v); enregistrer(perso); }
     else { if (v === "" || nb(v) === orig(c).pu) delete s.prix[c]; else s.prix[c] = nb(v); enregistrer(s); }
-    toast("Prix enregistré"); vueBase();
+    // le nouveau prix s'applique tout de suite dans l'AVP et le PRO-DCE des affaires : on retire les prix figés
+    // (ancien prix de la base ou prix repris de l'AVPS) ; un prix tapé exprès pour une affaire est gardé
+    let n = 0;
+    for (const af of data.affaires || []) {
+      let ch = false;
+      for (const ph of ["avp", "pro"]) {
+        const x = ((af[ph] || {}).sel || {})[c];
+        if (!x || x.pu === undefined || x.pu === "") continue;
+        if (x.origine === "AVPS" || nb(x.pu) === avant) { delete x.pu; ch = true; }
+      }
+      if (ch) { enregistrer(af); n++; }
+    }
+    toast(`Prix enregistré${n ? ` · appliqué dans ${n} affaire(s)` : ""}`); vueBase();
   });
   tous("[data-uniteb]", e => e.onchange = () => {
     const c = e.dataset.uniteb, perso = data.articles.find(x => x.code === c), v = e.value.trim();
