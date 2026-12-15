@@ -381,7 +381,7 @@ function dqeMetre(a, phase, d, V, tot) {
       <div class="sous">${esc(BT.lots[art.lot] || "")}</div>
       <h3 style="margin:2px 0 4px">${esc(numeroAff(a, phase, art.code, nums))} — ${esc(art.titre)}</h3>
       <div class="sous">Unité : <b>${esc(art.unite)}</b> · PU HT ${euros(cur.pu, 2)}${numeroAff(a, phase, art.code, nums) !== art.code ? ` · article ${esc(art.code)} de la base` : ""}</div>
-      <label>Métré — une ligne par calcul, ex. « Séjour : 2 x 3,50 x 2,50 » (libellé avant « : » facultatif) ; une ligne qui commence par x, /, + ou − reprend le résultat de la ligne du dessus (ex. « 3,20 + 4,10 » puis « x 2,50 »)</label>
+      <label>Métré — une ligne par calcul, ex. « Séjour : 2 x 3,50 x 2,50 » (libellé avant « : » facultatif) ; une ligne qui commence par x, /, + ou − reprend le résultat de la ligne du dessus (ex. « 3,20 + 4,10 » puis « x 2,50 ») ; texte entre guillemets = description, ex. 86 "murs"</label>
       <div class="metre"><textarea id="mT" spellcheck="false" placeholder="Chambre 1 : 3,20 x 3,10&#10;Chambre 2 : 3,00 x 3,40">${esc(s.metre || "")}</textarea><div id="mR" class="metre-r"></div></div>
       <div class="grille2"><div><label>ou quantité directe (si aucune ligne de métré)</label><input id="mQ" inputmode="decimal" value="${esc(s.qte ?? "")}"></div>
       <div><label>Localisation</label><input id="mL" value="${esc(s.locAuto ? "" : (s.loc || ""))}" placeholder="vide = pièces du métré${s.locAuto && s.loc ? " (" + esc(s.loc) + ")" : ""}"></div></div>

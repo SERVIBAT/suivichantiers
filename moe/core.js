@@ -42,16 +42,24 @@ async function reduireImage(fichier, max = 1800) {
   return new Promise(ok => c.toBlob(ok, "image/jpeg", 0.85));
 }
 // calcul d'une ligne de métré : « Séjour : 2 x 3,50 x 2,50 » → {lib, valeur}
+// texte entre guillemets = description, ignorée dans le calcul : 86 "murs" · 3,20 x 2,50 « mur nord »
+function separerNote(ligne) {
+  const notes = [];
+  const texte = String(ligne || "").replace(/"([^"]*)("|$)|“([^”]*)(”|$)|«([^»]*)(»|$)/g, (m, a, _1, b, _2, c) => { notes.push((a ?? b ?? c ?? "").trim()); return " "; });
+  return {texte, note: notes.filter(Boolean).join(" ")};
+}
 function evalMetre(ligne) {
-  let t = String(ligne || "").trim(), lib = "";
+  const sep = separerNote(ligne);
+  let t = sep.texte.trim(), lib = "";
   if (!t) return null;
   const m = t.match(/^([^:=]*[A-Za-zÀ-ÿ][^:=]*)[:=](.*)$/);
   if (m) { lib = m[1].trim(); t = m[2].trim(); }
   const expr = t.replace(/(\d),(\d)/g, "$1.$2").replace(/[x×X]/g, "*").replace(/÷/g, "/").replace(/\s+/g, "");
-  if (!expr) return {lib, valeur: 0, erreur: false};
-  if (!/^[0-9.+\-*/()]+$/.test(expr)) return {lib, valeur: 0, erreur: true};
-  try { const v = Function(`"use strict";return (${expr})`)(); return {lib, valeur: isFinite(v) ? v : 0, erreur: !isFinite(v)}; }
-  catch (e) { return {lib, valeur: 0, erreur: true}; }
+  const note = sep.note;
+  if (!expr) return {lib, note, valeur: 0, erreur: false};
+  if (!/^[0-9.+\-*/()]+$/.test(expr)) return {lib, note, valeur: 0, erreur: true};
+  try { const v = Function(`"use strict";return (${expr})`)(); return {lib, note, valeur: isFinite(v) ? v : 0, erreur: !isFinite(v)}; }
+  catch (e) { return {lib, note, valeur: 0, erreur: true}; }
 }
 // métré complet : une ligne qui commence par un opérateur (x 2,50 · / 2 · + 1,20 · - 0,90 x 2,10)
 // reprend le résultat de la ligne du dessus ; la ligne du dessus n'est alors plus comptée dans le total
@@ -61,7 +69,7 @@ function evalMetreLignes(texte) {
   for (const ligne of String(texte || "").split("\n")) {
     const r = evalMetre(ligne);
     if (r) {
-      const corps = String(ligne).replace(/^([^:=]*[A-Za-zÀ-ÿ][^:=]*)[:=]/, "").trim();
+      const corps = separerNote(ligne).texte.trim().replace(/^([^:=]*[A-Za-zÀ-ÿ][^:=]*)[:=]/, "").trim();
       if (/^[x×X*\/÷+\-]/.test(corps) && prec && !prec.erreur) {
         const expr = corps.replace(/(\d),(\d)/g, "$1.$2").replace(/[x×X]/g, "*").replace(/÷/g, "/").replace(/\s+/g, "");
         if (/^[0-9.+\-*/()]+$/.test(expr)) {
