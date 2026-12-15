@@ -622,13 +622,23 @@ function brancherOutilsTexte(id, apres, consigne) {
   if (!zone || !bDic) return;
   let avant = null;
   const changer = v => { zone.value = v; apres(v); };
-  // dictée : reconnaissance vocale du navigateur (Chrome, Edge, Safari) ; sinon, le micro du clavier
-  bDic.onclick = () => {
+  // dictée : on allume d'abord le micro (autorisation demandée par le navigateur), puis la reconnaissance vocale
+  const ERR_DICTEE = {"not-allowed": "Micro refusé : cliquez sur le cadenas à gauche de l'adresse et autorisez le micro pour ce site.",
+    "service-not-allowed": "La dictée est bloquée dans ce navigateur (appli installée). Ouvrez l'appli dans Edge ou Chrome, ou utilisez Windows + H.",
+    "audio-capture": "Aucun micro trouvé : branchez ou activez un micro.",
+    "network": "Le service de dictée du navigateur ne répond pas. Essayez dans Microsoft Edge, ou utilisez Windows + H (PC) / le micro du clavier (iPhone)."};
+  let flux = null;
+  const couperMicro = () => { if (flux) { flux.getTracks().forEach(t => t.stop()); flux = null; } };
+  bDic.onclick = async () => {
     if (dicteeEnCours) { dicteeEnCours.stop(); return; }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!R) return toast("Dictée non disponible dans ce navigateur : utilisez le micro du clavier (Windows : touche Windows + H ; iPhone / iPad : micro du clavier).", 8000);
+    if (!R) { etat.textContent = "Dictée non disponible dans ce navigateur : utilisez Edge ou Chrome, ou Windows + H (PC) / le micro du clavier (iPhone)."; return; }
+    etat.textContent = "Allumage du micro…";
+    try { flux = await navigator.mediaDevices.getUserMedia({audio: true}); }
+    catch (e) { etat.textContent = /NotFound/.test(e.name) ? ERR_DICTEE["audio-capture"] : ERR_DICTEE["not-allowed"]; return; }
     const rec = new R(); rec.lang = "fr-FR"; rec.continuous = true; rec.interimResults = true;
-    const base = zone.value.replace(/\s+$/, ""); let fini = "";
+    const base = zone.value.replace(/\s+$/, ""); let fini = "", erreur = "";
+    rec.onstart = () => { etat.textContent = "🎙 Micro allumé : parlez… (« virgule », « point », « à la ligne »)"; };
     rec.onresult = ev => {
       if (!zone.isConnected) return rec.stop();          // écran changé : on arrête la dictée
       let prov = "";
@@ -640,10 +650,10 @@ function brancherOutilsTexte(id, apres, consigne) {
       changer(base + (base && ajout ? (base.endsWith("\n") ? "" : " ") : "") + ajout);
       zone.scrollTop = zone.scrollHeight;
     };
-    rec.onerror = ev => { if (ev.error === "not-allowed") toast("Micro refusé : autorisez le micro pour ce site dans le navigateur.", 6000); else if (ev.error !== "no-speech" && ev.error !== "aborted") toast("Dictée : " + ev.error, 4000); };
-    rec.onend = () => { dicteeEnCours = null; bDic.textContent = "🎤 Dicter"; bDic.classList.remove("rouge-fond"); etat.textContent = ""; };
-    try { rec.start(); } catch (e) { return toast("Dictée impossible : " + e.message, 5000); }
-    dicteeEnCours = rec; bDic.textContent = "⏹ Arrêter la dictée"; bDic.classList.add("rouge-fond"); etat.textContent = "Parlez… (ponctuation : dites « virgule », « point », « à la ligne »)";
+    rec.onerror = ev => { if (ev.error !== "no-speech" && ev.error !== "aborted") erreur = ERR_DICTEE[ev.error] || "Dictée interrompue (" + ev.error + ")."; };
+    rec.onend = () => { dicteeEnCours = null; couperMicro(); bDic.textContent = "🎤 Dicter"; bDic.classList.remove("rouge-fond"); etat.textContent = erreur; };
+    try { rec.start(); } catch (e) { couperMicro(); etat.textContent = "Dictée impossible : " + e.message; return; }
+    dicteeEnCours = rec; bDic.textContent = "⏹ Arrêter la dictée"; bDic.classList.add("rouge-fond");
   };
   bRef.onclick = async () => {
     const t = zone.value.trim();
